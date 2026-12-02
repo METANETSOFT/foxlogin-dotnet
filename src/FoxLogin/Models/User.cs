@@ -1,0 +1,37 @@
+using System.Collections.Generic;
+using System.Text.Json.Serialization;
+
+namespace FoxLogin.Models;
+
+public sealed record User
+{
+    [JsonPropertyName("id")]
+    public string Id { get; init; } = "";
+
+    [JsonPropertyName("region")]
+    public string Region { get; init; } = "";
+
+    [JsonPropertyName("email")]
+    public string Email { get; init; } = "";
+
+    [JsonPropertyName("email_verified")]
+    public bool EmailVerified { get; init; }
+
+    [JsonPropertyName("name")]
+    public string? Name { get; init; }
+
+    [JsonPropertyName("country")]
+    public string Country { get; init; } = "";
+
+    [JsonPropertyName("status")]
+    public string Status { get; init; } = "";
+
+    [JsonPropertyName("labels")]
+    public Dictionary<string, string> Labels { get; init; } = new();
+
+    [JsonPropertyName("created_at")]
+    public string CreatedAt { get; init; } = "";
+
+    [JsonPropertyName("last_sign_in_at")]
+    public string? LastSignInAt { get; init; }
+}

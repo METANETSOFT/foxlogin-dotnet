@@ -1,0 +1,71 @@
+using System;
+using System.Collections.Generic;
+using System.Net;
+using System.Net.Http;
+using System.Text;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace FoxLogin.Tests;
+
+public sealed record CapturedRequest(string Method, Uri Uri, IReadOnlyDictionary<string, string> Headers, string Body);
+
+public sealed record FakeResponse(HttpStatusCode Status, object? Body = null, IReadOnlyDictionary<string, string>? Headers = null);
+
+/// <summary>
+/// A fake <see cref="HttpMessageHandler"/> that serves canned responses by request path and
+/// records every request made through it, for tests that don't want a real network call.
+/// </summary>
+public sealed class FakeHttpMessageHandler : HttpMessageHandler
+{
+    private readonly Dictionary<string, Func<CapturedRequest, FakeResponse>> _routes = new();
+    public List<CapturedRequest> Requests { get; } = new();
+
+    public FakeHttpMessageHandler On(string path, FakeResponse response) =>
+        On(path, _ => response);
+
+    public FakeHttpMessageHandler On(string path, Func<CapturedRequest, FakeResponse> handler)
+    {
+        _routes[path] = handler;
+        return this;
+    }
+
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        var body = request.Content is null ? "" : await request.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+        var headers = new Dictionary<string, string>();
+        foreach (var header in request.Headers)
+        {
+            headers[header.Key] = string.Join(",", header.Value);
+        }
+
+        var captured = new CapturedRequest(request.Method.Method, request.RequestUri!, headers, body);
+        Requests.Add(captured);
+
+        if (!_routes.TryGetValue(request.RequestUri!.AbsolutePath, out var handler))
+        {
+            return new HttpResponseMessage(HttpStatusCode.NotFound)
+            {
+                Content = new StringContent("""{"error":{"code":"not_found","message":"nope"}}""", Encoding.UTF8, "application/json"),
+            };
+        }
+
+        var fake = handler(captured);
+        var response = new HttpResponseMessage(fake.Status);
+        if (fake.Body is not null)
+        {
+            response.Content = new StringContent(JsonSerializer.Serialize(fake.Body), Encoding.UTF8, "application/json");
+        }
+        if (fake.Headers is not null)
+        {
+            foreach (var (key, value) in fake.Headers)
+            {
+                response.Headers.TryAddWithoutValidation(key, value);
+            }
+        }
+        return response;
+    }
+
+    public HttpClient ToHttpClient() => new(this);
+}

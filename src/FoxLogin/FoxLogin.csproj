@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+
+    <PackageId>FoxLogin</PackageId>
+    <Version>0.1.0</Version>
+    <Authors>METANETSOFT</Authors>
+    <Description>Official .NET SDK for Fox Login: end-user sign-up/sign-in sessions and server-side EdDSA token verification + management API.</Description>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageProjectUrl>https://foxlogin.app</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/metanetsoft/foxlogin-dotnet</RepositoryUrl>
+    <PackageTags>authentication;auth;jwt;sdk;foxlogin</PackageTags>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="NSec.Cryptography" Version="24.4.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="../../LICENSE" Pack="true" PackagePath="" />
+  </ItemGroup>
+
+</Project>
