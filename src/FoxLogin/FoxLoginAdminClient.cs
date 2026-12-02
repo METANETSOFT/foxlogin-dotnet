@@ -27,22 +27,33 @@ public sealed record CreateUserRequest
     public bool EmailVerified { get; init; }
 }
 
-/// <summary>Management API client for your backend.</summary>
+/// <summary>
+/// Management API client for your backend. Pass a secret key (<c>sk_live_…</c>) for one
+/// application, or an organization API key (<c>fk_live_…</c>) for all applications.
+/// </summary>
 public sealed class FoxLoginAdminClient
 {
     private readonly string _base;
     private readonly string _key;
     private readonly HttpClient _httpClient;
 
+    /// <exception cref="FoxLoginError">
+    /// Code <c>invalid_api_key</c> when the key starts with neither <c>sk_</c> nor <c>fk_</c>.
+    /// </exception>
     public FoxLoginAdminClient(FoxLoginAdminClientOptions options)
     {
         if (options is null) throw new ArgumentNullException(nameof(options));
-        if (string.IsNullOrEmpty(options.ApiKey) || !options.ApiKey.StartsWith("fk_", StringComparison.Ordinal))
+        var key = options.SecretKey ?? options.ApiKey;
+        if (string.IsNullOrEmpty(key)
+            || !(key.StartsWith("sk_", StringComparison.Ordinal) || key.StartsWith("fk_", StringComparison.Ordinal)))
         {
-            throw new FoxLoginError(0, "invalid_api_key", "Use a tenant API key (fk_live_...).");
+            throw new FoxLoginError(
+                0,
+                "invalid_api_key",
+                "Use a secret key (sk_live_…) or an organization API key (fk_live_…).");
         }
 
-        _key = options.ApiKey;
+        _key = key;
         _base = (options.BaseUrl ?? FoxLoginTokenVerifier.Issuer).TrimEnd('/');
         _httpClient = options.HttpClient ?? new HttpClient();
     }

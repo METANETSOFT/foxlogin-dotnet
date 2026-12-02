@@ -91,10 +91,28 @@ catch (FoxLoginError e)
 ```
 
 ```csharp
-var admin = new FoxLoginAdminClient(new FoxLoginAdminClientOptions { ApiKey = "fk_live_..." });
-var app = await admin.CreateApplicationAsync(new CreateApplicationRequest { Name = "My App", Region = "EU" });
-var user = await admin.CreateUserAsync(app.Id, new CreateUserRequest { Email = "a@b.com", Country = "DE" });
+// A secret key (sk_live_...) belongs to one application. Copy it from the application's API keys tab.
+var admin = new FoxLoginAdminClient(new FoxLoginAdminClientOptions
+{
+    SecretKey = Environment.GetEnvironmentVariable("FOXLOGIN_SECRET_KEY"),
+});
+var user = await admin.CreateUserAsync("app_...", new CreateUserRequest { Email = "a@b.com", Country = "DE" });
 ```
+
+A secret key works only inside its own application, within the role you gave it (Full access,
+Read and write users, Read only). For work across applications, such as creating a new
+application, use an organization API key (`fk_live_...`, page "API keys" in the dashboard).
+`ApiKey` and `SecretKey` are the same option.
+
+```csharp
+var org = new FoxLoginAdminClient(new FoxLoginAdminClientOptions
+{
+    ApiKey = Environment.GetEnvironmentVariable("FOXLOGIN_API_KEY"),
+});
+var app = await org.CreateApplicationAsync(new CreateApplicationRequest { Name = "My App", Region = "EU" });
+```
+
+Keep both keys on your server. Never ship them to a browser or app.
 
 ### ASP.NET Core middleware
 

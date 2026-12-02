@@ -37,8 +37,40 @@ public class FoxLoginAdminClientTests
     }
 
     [Fact]
-    public void RejectsANonTenantApiKey()
+    public async Task AcceptsASecretKeyAndSendsItAsBearer()
     {
-        Assert.Throws<FoxLoginError>(() => new FoxLoginAdminClient(new FoxLoginAdminClientOptions { ApiKey = "pk_live_eu_x" }));
+        var handler = new FakeHttpMessageHandler()
+            .On("/v1/applications/app_1/users/usr_eu_1", _ => new FakeResponse(HttpStatusCode.OK, Fixtures.User()));
+
+        var admin = new FoxLoginAdminClient(new FoxLoginAdminClientOptions
+        {
+            ApiKey = "sk_live_eu_x",
+            HttpClient = handler.ToHttpClient(),
+            BaseUrl = "https://api.test",
+        });
+        var user = await admin.GetUserAsync("app_1", "usr_eu_1");
+        Assert.Equal("usr_eu_1", user.Id);
+        Assert.Equal("Bearer sk_live_eu_x", handler.Requests[0].Headers["Authorization"]);
+
+        var alias = new FoxLoginAdminClient(new FoxLoginAdminClientOptions
+        {
+            SecretKey = "sk_live_eu_y",
+            HttpClient = handler.ToHttpClient(),
+            BaseUrl = "https://api.test",
+        });
+        await alias.GetUserAsync("app_1", "usr_eu_1");
+        Assert.Equal("Bearer sk_live_eu_y", handler.Requests[1].Headers["Authorization"]);
+    }
+
+    [Theory]
+    [InlineData("pk_live_eu_x", null)]
+    [InlineData(null, "pk_live_eu_x")]
+    [InlineData(null, null)]
+    public void RejectsKeysThatAreNotSecretOrOrganizationKeys(string? apiKey, string? secretKey)
+    {
+        var error = Assert.Throws<FoxLoginError>(() =>
+            new FoxLoginAdminClient(new FoxLoginAdminClientOptions { ApiKey = apiKey, SecretKey = secretKey }));
+        Assert.Equal("invalid_api_key", error.Code);
+        Assert.Equal("Use a secret key (sk_live_…) or an organization API key (fk_live_…).", error.Message);
     }
 }

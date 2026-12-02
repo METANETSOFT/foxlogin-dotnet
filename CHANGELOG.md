@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.1 — 2026-12-02
+
+- `FoxLoginAdminClient` accepts per-application secret keys (`sk_live_…`) as well as
+  organization API keys (`fk_live_…`). Other keys throw `FoxLoginError` with code
+  `invalid_api_key`.
+- New `FoxLoginAdminClientOptions.SecretKey`, same as `ApiKey` (wins when both are set).
+  `ApiKey` is no longer a `required` member; the constructor still rejects a missing key.
+
 ## 0.3.0 — 2026-12-02
 
 - **Breaking:** `SignInAsync`, `VerifySignUpAsync`, `SignInWithCodeAsync` and
