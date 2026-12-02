@@ -189,21 +189,11 @@ public sealed class FoxLoginClient
         return result ?? new StatusResult();
     }
 
-    public async Task<User> VerifySignUpAsync(string email, string code, CancellationToken cancellationToken = default)
-    {
-        var session = await PostAsync<Session>("/v1/client/sign_up/verify", new { email, code }, cancellationToken).ConfigureAwait(false)
-            ?? throw new FoxLoginError(0, "empty_response", "The server returned an empty response.");
-        await SaveAsync(session.User, session.ToTokenPair(), cancellationToken).ConfigureAwait(false);
-        return session.User;
-    }
+    public Task<SignInResult> VerifySignUpAsync(string email, string code, CancellationToken cancellationToken = default) =>
+        CompleteSignInAsync("/v1/client/sign_up/verify", new { email, code }, cancellationToken);
 
-    public async Task<User> SignInAsync(string email, string password, CancellationToken cancellationToken = default)
-    {
-        var session = await PostAsync<Session>("/v1/client/sign_in", new { email, password }, cancellationToken).ConfigureAwait(false)
-            ?? throw new FoxLoginError(0, "empty_response", "The server returned an empty response.");
-        await SaveAsync(session.User, session.ToTokenPair(), cancellationToken).ConfigureAwait(false);
-        return session.User;
-    }
+    public Task<SignInResult> SignInAsync(string email, string password, CancellationToken cancellationToken = default) =>
+        CompleteSignInAsync("/v1/client/sign_in", new { email, password }, cancellationToken);
 
     /// <summary>Emails a sign-in code. Always resolves to <c>code_sent</c>.</summary>
     public async Task<StatusResult> SendSignInCodeAsync(string email, CancellationToken cancellationToken = default)
@@ -213,13 +203,8 @@ public sealed class FoxLoginClient
     }
 
     /// <summary>Signs in with the emailed code (passwordless).</summary>
-    public async Task<User> SignInWithCodeAsync(string email, string code, CancellationToken cancellationToken = default)
-    {
-        var session = await PostAsync<Session>("/v1/client/sign_in/email_code/verify", new { email, code }, cancellationToken).ConfigureAwait(false)
-            ?? throw new FoxLoginError(0, "empty_response", "The server returned an empty response.");
-        await SaveAsync(session.User, session.ToTokenPair(), cancellationToken).ConfigureAwait(false);
-        return session.User;
-    }
+    public Task<SignInResult> SignInWithCodeAsync(string email, string code, CancellationToken cancellationToken = default) =>
+        CompleteSignInAsync("/v1/client/sign_in/email_code/verify", new { email, code }, cancellationToken);
 
     /// <summary>Emails a password reset code. Always resolves to <c>code_sent</c>.</summary>
     public async Task<StatusResult> StartPasswordResetAsync(string email, CancellationToken cancellationToken = default)
@@ -229,12 +214,49 @@ public sealed class FoxLoginClient
     }
 
     /// <summary>Sets the new password with the emailed code, ends all other sessions and signs in.</summary>
-    public async Task<User> ConfirmPasswordResetAsync(string email, string code, string password, CancellationToken cancellationToken = default)
+    public Task<SignInResult> ConfirmPasswordResetAsync(string email, string code, string password, CancellationToken cancellationToken = default) =>
+        CompleteSignInAsync("/v1/client/password_reset/confirm", new { email, code, password }, cancellationToken);
+
+    /// <summary>Second step when a sign-in returned <see cref="SignInResult.IsMfaRequired"/>: a TOTP or recovery code.</summary>
+    public async Task<User> VerifyMfaAsync(string mfaToken, string code, CancellationToken cancellationToken = default)
     {
-        var session = await PostAsync<Session>("/v1/client/password_reset/confirm", new { email, code, password }, cancellationToken).ConfigureAwait(false)
+        var session = await PostAsync<Session>("/v1/client/sign_in/mfa", new { mfa_token = mfaToken, code }, cancellationToken).ConfigureAwait(false)
             ?? throw new FoxLoginError(0, "empty_response", "The server returned an empty response.");
         await SaveAsync(session.User, session.ToTokenPair(), cancellationToken).ConfigureAwait(false);
         return session.User;
+    }
+
+    /// <summary>
+    /// Posts a sign-in-shaped request and interprets the response: either a session (stored,
+    /// a signed-in <see cref="SignInResult"/> returned) or
+    /// <c>{"status":"mfa_required","mfa_token"}</c> (nothing stored, an mfa-required
+    /// <see cref="SignInResult"/> returned).
+    /// </summary>
+    private async Task<SignInResult> CompleteSignInAsync(string path, object body, CancellationToken cancellationToken)
+    {
+        var response = await PostAsync<SignInResponse>(path, body, cancellationToken).ConfigureAwait(false)
+            ?? throw new FoxLoginError(0, "empty_response", "The server returned an empty response.");
+
+        if (response.Status == "mfa_required")
+        {
+            return SignInResult.MfaRequired(response.MfaToken ?? throw new FoxLoginError(0, "invalid_response", "mfa_required without mfa_token."));
+        }
+
+        if (response.User is null || response.SessionId is null || response.AccessToken is null || response.RefreshToken is null)
+        {
+            throw new FoxLoginError(0, "invalid_response", "Expected a session in the response.");
+        }
+
+        var tokens = new TokenPair
+        {
+            SessionId = response.SessionId,
+            AccessToken = response.AccessToken,
+            RefreshToken = response.RefreshToken,
+            TokenType = response.TokenType ?? "Bearer",
+            ExpiresIn = response.ExpiresIn,
+        };
+        await SaveAsync(response.User, tokens, cancellationToken).ConfigureAwait(false);
+        return SignInResult.SignedIn(response.User);
     }
 
     /// <summary>

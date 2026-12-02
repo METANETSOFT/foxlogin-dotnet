@@ -21,9 +21,20 @@ var fox = new FoxLoginClient(new FoxLoginClientOptions { PublishableKey = "pk_li
 
 await fox.SignUpAsync("a@b.com", "secret", "DE");
 // -> { Status = "verification_sent" }, sent by email
-var user = await fox.VerifySignUpAsync("a@b.com", "123456");
+var result = await fox.VerifySignUpAsync("a@b.com", "123456");
 
-user = await fox.SignInAsync("a@b.com", "secret");
+User user;
+if (result.IsMfaRequired)
+{
+    // ask the user for their TOTP/recovery code, then:
+    user = await fox.VerifyMfaAsync(result.MfaToken!, "123456"); // stores the session
+}
+else
+{
+    user = result.User!; // session is already stored
+}
+
+result = await fox.SignInAsync("a@b.com", "secret"); // same SignInResult shape
 var token = await fox.GetTokenAsync(); // refreshes automatically when near expiry; send as Bearer <token>
 
 fox.OnChange(state =>
@@ -34,14 +45,19 @@ fox.OnChange(state =>
 await fox.SignOutAsync();
 ```
 
+`SignInAsync`, `VerifySignUpAsync`, `SignInWithCodeAsync` and `ConfirmPasswordResetAsync` all
+return this `SignInResult`: `IsMfaRequired == false` (with `User` set) when no second factor is
+configured, or `IsMfaRequired == true` (with `MfaToken` set) when the user has TOTP on — nothing
+is stored until `VerifyMfaAsync` succeeds.
+
 Passwordless sign-in and password reset are also available:
 
 ```csharp
 await fox.SendSignInCodeAsync("a@b.com");
-await fox.SignInWithCodeAsync("a@b.com", "123456");
+var codeResult = await fox.SignInWithCodeAsync("a@b.com", "123456"); // SignInResult — may require MFA
 
 await fox.StartPasswordResetAsync("a@b.com");
-await fox.ConfirmPasswordResetAsync("a@b.com", "654321", "new-secret");
+var resetResult = await fox.ConfirmPasswordResetAsync("a@b.com", "654321", "new-secret"); // ends every other session
 ```
 
 `GetTokenAsync()` is safe to call concurrently: overlapping callers share one in-flight HTTP
@@ -152,6 +168,11 @@ SDK's own test suite. `FoxLoginTokenVerifier.VerifyTokenAsync` takes an injectab
 ```bash
 dotnet test
 ```
+
+## SDK contract
+
+This SDK implements the client parts of [Fox Login's cross-SDK contract](SDK-SPEC.md) at
+version 0.3 (two-factor sign-in).
 
 ## License
 
