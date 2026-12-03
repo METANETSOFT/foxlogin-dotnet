@@ -1,0 +1,23 @@
+name: publish
+on:
+  push:
+    tags: ["v*"]
+jobs:
+  nuget:
+    runs-on: ubuntu-latest
+    environment: nuget
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - run: dotnet test -c Release
+      - run: dotnet pack src/FoxLogin/FoxLogin.csproj -c Release -o out
+      - uses: NuGet/login@v1
+        id: login
+        with:
+          user: foxsnowtk
+      - run: dotnet nuget push "out/*.nupkg" --api-key "${{ steps.login.outputs.NUGET_API_KEY }}" --source https://api.nuget.org/v3/index.json
