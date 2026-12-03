@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace FoxLogin.Models;
@@ -34,4 +35,9 @@ public sealed record User
 
     [JsonPropertyName("last_sign_in_at")]
     public string? LastSignInAt { get; init; }
+
+    /// <summary>Values of the application's user fields (username, phone, custom fields…), or null.</summary>
+    [JsonPropertyName("profile")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, JsonElement>? Profile { get; init; }
 }

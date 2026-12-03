@@ -71,6 +71,39 @@ The session (refresh token, access token, user) is kept via `FoxLogin.ISessionSt
 `ISessionStore` to store it anywhere else — ASP.NET Core's `IDistributedCache`, a database, an
 encrypted cookie, Keychain/Keystore on mobile via MAUI, etc.
 
+### Sign in with Google
+
+```csharp
+// Sign-in page: redirect the browser (the redirect URI must be listed under Redirect URLs).
+var state = Convert.ToHexString(RandomNumberGenerator.GetBytes(16)); // keep it in the user's session
+return Redirect(fox.GoogleSignInUrl("https://your.app/auth/callback", state: state));
+
+// https://your.app/auth/callback — compare Request.Query["state"] first, then:
+var q = Request.Query;
+if (q.ContainsKey("fox_code"))
+    result = await fox.ExchangeGoogleCodeAsync(q["fox_code"]!);           // signed in or IsMfaRequired
+else if (q["fox_status"] == "country_required")
+    result = await fox.CompleteGoogleSignUpAsync(q["fox_ticket"]!, "TR"); // ask the user
+else if (q.ContainsKey("fox_error"))
+    { /* e.g. "access_denied" */ }
+```
+
+Whether Google shows Fox Login's app or your own Google app is set in the dashboard; the code is
+the same in both cases.
+
+### Sign-up fields
+
+```csharp
+var app = await fox.GetAppConfigAsync(); // sign-in methods, providers and user fields of the application
+// app.UserFields.Fields["username"].Mode == "required" -> show a required username input
+await fox.SignUpAsync(email, password, "TR", name,
+    new Dictionary<string, object?> { ["username"] = "ayse", ["plan"] = "pro" });
+```
+
+A missing or invalid field throws `FoxLoginError` with code `missing_field` / `invalid_field`
+(400) or `field_taken` (409); `error.Details["field"]` names the field. A sign-in method that is
+off answers `method_disabled` (403). `User.Profile` holds the field values.
+
 ## Server quick start (your backend — verify tokens, manage users)
 
 ```csharp

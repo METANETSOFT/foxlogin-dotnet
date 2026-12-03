@@ -192,4 +192,80 @@ public class FoxLoginClientTests
         Assert.Equal("usr_eu_1", user.Id);
         Assert.Equal("at9", await fox.GetTokenAsync());
     }
+
+    private static readonly object AppConfigBody = new
+    {
+        id = "app_1",
+        name = "A",
+        region = "EU",
+        sign_in = new { password = true, email_code = false },
+        providers = new { google = new { enabled = true } },
+        user_fields = new
+        {
+            fields = new Dictionary<string, object> { ["username"] = new { mode = "required", editable = true } },
+            custom = new[] { new { key = "plan", label = "Plan", type = "select", mode = "optional", editable = true, options = new[] { "free", "pro" } } },
+        },
+        country_restriction = new { mode = "all", countries = Array.Empty<string>() },
+    };
+
+    [Fact]
+    public async Task GoogleStartUrlCodeExchangeCountryStepAndAppConfig()
+    {
+        var handler = new FakeHttpMessageHandler()
+            .On("/v1/client/oauth/token", r => JsonDocument.Parse(r.Body).RootElement.GetProperty("code").GetString() == "fx1"
+                ? new FakeResponse(HttpStatusCode.OK, Fixtures.Session(7))
+                : new FakeResponse(HttpStatusCode.OK, new { }))
+            .On("/v1/client/oauth/complete", new FakeResponse(HttpStatusCode.OK, new
+            {
+                user = new { id = "usr_tr_1", region = "TR", email = "a@b.com", email_verified = true, country = "TR", status = "active", labels = new { }, created_at = "2026-12-02T00:00:00Z", profile = new { username = "ayse" } },
+                session_id = "ses_1", access_token = "at8", refresh_token = "rt8", token_type = "Bearer", expires_in = 600,
+            }))
+            .On("/v1/client/app", new FakeResponse(HttpStatusCode.OK, AppConfigBody));
+
+        var eu = new FoxLoginClient(new FoxLoginClientOptions { PublishableKey = "pk_live_eu_x" });
+        Assert.Equal(
+            "https://eu.auth.foxlogin.app/v1/oauth/google/start?publishable_key=pk_live_eu_x&redirect_uri=https%3A%2F%2Fa.example%2Fcb&state=s1&country=TR",
+            eu.GoogleSignInUrl("https://a.example/cb", state: "s1", country: "TR"));
+        Assert.DoesNotContain("state=", eu.GoogleSignInUrl("https://a.example/cb"));
+
+        var fox = new FoxLoginClient(new FoxLoginClientOptions { PublishableKey = "pk_live_eu_x", HttpClient = handler.ToHttpClient() });
+        var result = await fox.ExchangeGoogleCodeAsync("fx1");
+        Assert.False(result.IsMfaRequired);
+        Assert.Equal("at7", await fox.GetTokenAsync());
+
+        var done = await fox.CompleteGoogleSignUpAsync("fxc_1", "TR");
+        Assert.Equal("TR", done.User!.Country);
+        Assert.Equal("ayse", done.User.Profile!["username"].GetString());
+        var sent = JsonDocument.Parse(handler.Requests[1].Body).RootElement;
+        Assert.Equal("fxc_1", sent.GetProperty("ticket").GetString());
+        Assert.Equal("TR", sent.GetProperty("country").GetString());
+
+        var app = await fox.GetAppConfigAsync();
+        Assert.Equal("GET", handler.Requests[2].Method);
+        Assert.Equal("pk_live_eu_x", handler.Requests[2].Headers["X-Fox-Publishable-Key"]);
+        Assert.False(app.SignIn.EmailCode);
+        Assert.True(app.Providers.Google.Enabled);
+        Assert.Equal("required", app.UserFields.Fields["username"].Mode);
+        Assert.Equal(new[] { "free", "pro" }, app.UserFields.Custom[0].Options);
+    }
+
+    [Fact]
+    public async Task SignUpSendsProfileAndFieldErrorsExposeDetails()
+    {
+        var handler = new FakeHttpMessageHandler()
+            .On("/v1/client/sign_up", r => JsonDocument.Parse(r.Body).RootElement.GetProperty("profile").GetProperty("username").GetString() == "ayse"
+                ? new FakeResponse(HttpStatusCode.Accepted, new { status = "verification_sent" })
+                : new FakeResponse(HttpStatusCode.Conflict, new { error = new { code = "field_taken", message = "Taken", details = new { field = "username" } } }));
+
+        var fox = new FoxLoginClient(new FoxLoginClientOptions { PublishableKey = "pk_live_eu_x", HttpClient = handler.ToHttpClient() });
+        await fox.SignUpAsync("a@b.com", "pw", "TR", null, new Dictionary<string, object?> { ["username"] = "ayse", ["plan"] = "pro" });
+        var profile = JsonDocument.Parse(handler.Requests[0].Body).RootElement.GetProperty("profile");
+        Assert.Equal("pro", profile.GetProperty("plan").GetString());
+
+        var error = await Assert.ThrowsAsync<FoxLoginError>(() =>
+            fox.SignUpAsync("b@b.com", "pw", "TR", null, new Dictionary<string, object?> { ["username"] = "taken" }));
+        Assert.Equal(409, error.Status);
+        Assert.Equal("field_taken", error.Code);
+        Assert.Equal("username", error.Details["field"]?.ToString());
+    }
 }

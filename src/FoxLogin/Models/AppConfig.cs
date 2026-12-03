@@ -1,0 +1,99 @@
+using System.Collections.Generic;
+using System.Text.Json.Serialization;
+
+namespace FoxLogin.Models;
+
+/// <summary>
+/// Public configuration of an application (<c>GET /v1/client/app</c>): which sign-in methods are
+/// on, the providers, and the user fields the sign-up form should show.
+/// </summary>
+public sealed record AppConfig
+{
+    [JsonPropertyName("id")]
+    public string Id { get; init; } = "";
+
+    [JsonPropertyName("name")]
+    public string Name { get; init; } = "";
+
+    [JsonPropertyName("region")]
+    public string Region { get; init; } = "";
+
+    [JsonPropertyName("sign_in")]
+    public SignInMethods SignIn { get; init; } = new();
+
+    [JsonPropertyName("providers")]
+    public AppProviders Providers { get; init; } = new();
+
+    [JsonPropertyName("user_fields")]
+    public UserFields UserFields { get; init; } = new();
+
+    [JsonPropertyName("country_restriction")]
+    public CountryRestriction CountryRestriction { get; init; } = new();
+}
+
+/// <summary>Which sign-in methods are on.</summary>
+public sealed record SignInMethods
+{
+    [JsonPropertyName("password")]
+    public bool Password { get; init; }
+
+    [JsonPropertyName("email_code")]
+    public bool EmailCode { get; init; }
+}
+
+public sealed record AppProviders
+{
+    [JsonPropertyName("google")]
+    public ProviderState Google { get; init; } = new();
+}
+
+public sealed record ProviderState
+{
+    [JsonPropertyName("enabled")]
+    public bool Enabled { get; init; }
+}
+
+/// <summary>Built-in fields keyed by name, and the application's custom fields.</summary>
+public sealed record UserFields
+{
+    [JsonPropertyName("fields")]
+    public Dictionary<string, FieldRule> Fields { get; init; } = new();
+
+    [JsonPropertyName("custom")]
+    public List<CustomField> Custom { get; init; } = new();
+}
+
+/// <summary><see cref="Mode"/> is <c>off</c>, <c>optional</c> or <c>required</c>.</summary>
+public sealed record FieldRule
+{
+    [JsonPropertyName("mode")]
+    public string Mode { get; init; } = "off";
+
+    [JsonPropertyName("editable")]
+    public bool Editable { get; init; }
+}
+
+/// <summary>
+/// An application-defined field. <see cref="Type"/> is <c>text</c>, <c>number</c>, <c>date</c>,
+/// <c>boolean</c>, <c>select</c> or <c>url</c>; <see cref="Options"/> is set for <c>select</c>.
+/// </summary>
+public sealed record CustomField
+{
+    [JsonPropertyName("key")]
+    public string Key { get; init; } = "";
+
+    [JsonPropertyName("label")]
+    public string Label { get; init; } = "";
+
+    [JsonPropertyName("type")]
+    public string Type { get; init; } = "text";
+
+    [JsonPropertyName("mode")]
+    public string Mode { get; init; } = "off";
+
+    [JsonPropertyName("editable")]
+    public bool Editable { get; init; }
+
+    [JsonPropertyName("options")]
+    public List<string>? Options { get; init; }
+}

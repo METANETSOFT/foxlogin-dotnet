@@ -183,11 +183,63 @@ public sealed class FoxLoginClient
     /// <summary>
     /// Always resolves to <c>verification_sent</c>, also when the address already has an account.
     /// </summary>
-    public async Task<StatusResult> SignUpAsync(string email, string password, string country, string? name = null, CancellationToken cancellationToken = default)
+    public Task<StatusResult> SignUpAsync(string email, string password, string country, string? name = null, CancellationToken cancellationToken = default) =>
+        SignUpAsync(email, password, country, name, profile: null, cancellationToken);
+
+    /// <summary>
+    /// Same as <see cref="SignUpAsync(string, string, string, string?, CancellationToken)"/> with
+    /// <paramref name="profile"/>: the values of the application's user fields (see
+    /// <see cref="GetAppConfigAsync"/>). Null sends none.
+    /// </summary>
+    public async Task<StatusResult> SignUpAsync(string email, string password, string country, string? name, IReadOnlyDictionary<string, object?>? profile, CancellationToken cancellationToken = default)
     {
-        var result = await PostAsync<StatusResult>("/v1/client/sign_up", new { email, password, country, name }, cancellationToken).ConfigureAwait(false);
+        var body = new Dictionary<string, object?> { ["email"] = email, ["password"] = password, ["country"] = country, ["name"] = name };
+        if (profile is not null) body["profile"] = profile;
+        var result = await PostAsync<StatusResult>("/v1/client/sign_up", body, cancellationToken).ConfigureAwait(false);
         return result ?? new StatusResult();
     }
+
+    /// <summary>
+    /// The application's public configuration: name, region, which sign-in methods are on, the
+    /// providers and the user fields the sign-up form should show (off / optional / required).
+    /// </summary>
+    public async Task<AppConfig> GetAppConfigAsync(CancellationToken cancellationToken = default) =>
+        await JsonHttp.SendAsync<AppConfig>(
+            _httpClient,
+            HttpMethod.Get,
+            BaseUrl + "/v1/client/app",
+            new Dictionary<string, string> { ["X-Fox-Publishable-Key"] = _key },
+            null,
+            cancellationToken).ConfigureAwait(false)
+        ?? throw new FoxLoginError(0, "empty_response", "The server returned an empty response.");
+
+    /// <summary>
+    /// The URL that starts Google sign-in; redirect the browser to it. <paramref name="redirectUri"/>
+    /// must be one of the application's redirect URLs. Fox Login picks the Google app itself (its
+    /// own, or the application's own when set up in the dashboard), so the URL is the same in both
+    /// modes. Keep <paramref name="state"/> in the user's session and compare it on return;
+    /// <paramref name="country"/> is used when Google sign-in creates a new user.
+    /// </summary>
+    public string GoogleSignInUrl(string redirectUri, string? state = null, string? country = null)
+    {
+        var url = $"{BaseUrl}/v1/oauth/google/start?publishable_key={Uri.EscapeDataString(_key)}&redirect_uri={Uri.EscapeDataString(redirectUri)}";
+        if (!string.IsNullOrEmpty(state)) url += "&state=" + Uri.EscapeDataString(state);
+        if (!string.IsNullOrEmpty(country)) url += "&country=" + Uri.EscapeDataString(country);
+        return url;
+    }
+
+    /// <summary>
+    /// On the redirect URI: exchanges the <c>fox_code</c> query parameter for a session, with the
+    /// same result as <see cref="SignInAsync"/>. When the return carries
+    /// <c>fox_status=country_required</c> and <c>fox_ticket</c> instead, ask the user's country and
+    /// call <see cref="CompleteGoogleSignUpAsync"/>; <c>fox_error</c> means the sign-in did not finish.
+    /// </summary>
+    public Task<SignInResult> ExchangeGoogleCodeAsync(string code, CancellationToken cancellationToken = default) =>
+        CompleteSignInAsync("/v1/client/oauth/token", new { code }, cancellationToken);
+
+    /// <summary>New Google user: creates the account in the chosen country and signs in.</summary>
+    public Task<SignInResult> CompleteGoogleSignUpAsync(string ticket, string country, CancellationToken cancellationToken = default) =>
+        CompleteSignInAsync("/v1/client/oauth/complete", new { ticket, country }, cancellationToken);
 
     public Task<SignInResult> VerifySignUpAsync(string email, string code, CancellationToken cancellationToken = default) =>
         CompleteSignInAsync("/v1/client/sign_up/verify", new { email, code }, cancellationToken);

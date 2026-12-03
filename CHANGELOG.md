@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.4.0 — 2026-12-03
+
+- Google sign-in: `GoogleSignInUrl(redirectUri, state, country)`,
+  `ExchangeGoogleCodeAsync(code)` (the `fox_code` on the redirect URI; returns a `SignInResult`
+  like `SignInAsync`) and `CompleteGoogleSignUpAsync(ticket, country)` for a new user whose
+  country is needed. Works the same with Fox Login's Google app and with an application's own
+  Google app.
+- `GetAppConfigAsync()` returns an `AppConfig` with the application's sign-in methods, providers
+  and user fields; a new `SignUpAsync` overload takes `profile` with the values of those fields
+  and `User.Profile` holds them.
+- New error codes `method_disabled`, `missing_field`, `invalid_field` and `field_taken` arrive
+  as `FoxLoginError`; `Details["field"]` names the field.
+
 ## 0.3.1 — 2026-12-02
 
 - `FoxLoginAdminClient` accepts per-application secret keys (`sk_live_…`) as well as
