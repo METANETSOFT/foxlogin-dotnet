@@ -71,6 +71,40 @@ The session (refresh token, access token, user) is kept via `FoxLogin.ISessionSt
 `ISessionStore` to store it anywhere else — ASP.NET Core's `IDistributedCache`, a database, an
 encrypted cookie, Keychain/Keystore on mobile via MAUI, etc.
 
+### Where users are stored
+
+You never pick a region. Each user is stored in the region of the country they choose at
+sign-up (Türkiye → TR, every other country → EU), and the SDK sends every call to the right
+place: sign-up to the country's region, sign-in, codes and password reset to the region that has
+the address (it asks `/v1/client/locate` once per address), session calls (refresh, sign-out,
+two-factor, profile) to the user's region. Your code is the same for every user.
+
+```csharp
+var region = await fox.RegionForCountryAsync("TR"); // "TR"
+
+// Tests or self-hosting: point regions at your own hosts.
+var local = new FoxLoginClient(new FoxLoginClientOptions
+{
+    PublishableKey = "pk_live_eu_...",
+    RegionHosts = new Dictionary<string, string> { ["EU"] = "http://localhost:8081", ["TR"] = "http://localhost:8082" },
+});
+```
+
+### Check input before sending
+
+```csharp
+FoxLoginValidators.IsValidEmail("ayse@anka.com.tr");     // true
+FoxLoginValidators.NormalizePhone("+90 532 123 45 67");  // "+905321234567" (the country code is required)
+FoxLoginValidators.IsValidPhone("0532 123 45 67");       // false
+FoxLoginValidators.IsValidUsername("ece_k");             // true
+var check = await fox.CheckAvailabilityAsync("username", "ece"); // check.Available, check.Value (normalised)
+```
+
+`CheckAvailabilityAsync` works for usernames and phone numbers (unique in the application across
+all regions). Email addresses are never checked this way, so nobody can find out which
+addresses have accounts. `SignUpAsync` throws `invalid_email` or `invalid_field`
+(`Details["field"] == "phone"`) with `Status == 0` before sending a malformed email or phone.
+
 ### Sign in with Google
 
 ```csharp
@@ -81,7 +115,7 @@ return Redirect(fox.GoogleSignInUrl("https://your.app/auth/callback", state: sta
 // https://your.app/auth/callback — compare Request.Query["state"] first, then:
 var q = Request.Query;
 if (q.ContainsKey("fox_code"))
-    result = await fox.ExchangeGoogleCodeAsync(q["fox_code"]!);           // signed in or IsMfaRequired
+    result = await fox.ExchangeGoogleCodeAsync(q["fox_code"]!, q["fox_region"]); // signed in or IsMfaRequired
 else if (q["fox_status"] == "country_required")
     result = await fox.CompleteGoogleSignUpAsync(q["fox_ticket"]!, "TR"); // ask the user
 else if (q.ContainsKey("fox_error"))
@@ -103,6 +137,17 @@ await fox.SignUpAsync(email, password, "TR", name,
 A missing or invalid field throws `FoxLoginError` with code `missing_field` / `invalid_field`
 (400) or `field_taken` (409); `error.Details["field"]` names the field. A sign-in method that is
 off answers `method_disabled` (403). `User.Profile` holds the field values.
+
+### Users edit their profile
+
+```csharp
+var me = await fox.GetProfileAsync();
+await fox.UpdateProfileAsync("Ece", new Dictionary<string, object?> { ["username"] = "ece" }); // only "user can edit" fields
+```
+
+Both need a signed-in user (`signed_out`, 401, otherwise) and update `fox.User`. Errors:
+`field_not_editable`, `missing_field`, `invalid_field` (400) and `field_taken` (409), with
+`Details["field"]`.
 
 ## Server quick start (your backend — verify tokens, manage users)
 

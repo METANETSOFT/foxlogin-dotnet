@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.6.0 — 2026-12-04
+
+This release also brings the profile calls of the JavaScript SDK's 0.5.0; there was no .NET 0.5.0.
+
+- Multi-region: users are stored in their country's region. `SignUpAsync` sends to the region of
+  `country` (and retries once where a `wrong_region` answer points); `SignInAsync`, email codes
+  and password reset ask `/v1/client/locate` first; refresh, sign-out, two-factor and profile
+  calls go to the session's region; Google codes are exchanged at `fox_region` with the new
+  `ExchangeGoogleCodeAsync(code, region)` overload. New `RegionForCountryAsync(country)`, the
+  `RegionHosts` option and `AppConfig.Regions`. `GetAppConfigAsync` is cached.
+- `FoxLoginValidators.IsValidEmail`, `IsValidPhone`, `NormalizePhone`, `IsValidUsername`
+  (international phone numbers with the country code) and
+  `CheckAvailabilityAsync(field, value)` for usernames and phone numbers. `SignUpAsync` rejects a
+  malformed email (`invalid_email`) or phone (`invalid_field`) before sending.
+- `GetProfileAsync()` and `UpdateProfileAsync(name, profile)`: the signed-in user reads and
+  changes their own details (only fields the application marks "user can edit").
+
 ## 0.4.0 — 2026-12-03
 
 - Google sign-in: `GoogleSignInUrl(redirectUri, state, country)`,

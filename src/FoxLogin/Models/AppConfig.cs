@@ -29,6 +29,27 @@ public sealed record AppConfig
 
     [JsonPropertyName("country_restriction")]
     public CountryRestriction CountryRestriction { get; init; } = new();
+
+    /// <summary>Users live in their country's region: hosts per region and the country → region map. Null on older servers.</summary>
+    [JsonPropertyName("regions")]
+    public RegionMap? Regions { get; init; }
+}
+
+/// <summary>
+/// Where the application's users are stored: <see cref="Hosts"/> maps a region (<c>EU</c>,
+/// <c>TR</c>) to its host, <see cref="Countries"/> maps a country to a region, and every other
+/// country goes to <see cref="Default"/>.
+/// </summary>
+public sealed record RegionMap
+{
+    [JsonPropertyName("hosts")]
+    public Dictionary<string, string> Hosts { get; init; } = new();
+
+    [JsonPropertyName("countries")]
+    public Dictionary<string, string> Countries { get; init; } = new();
+
+    [JsonPropertyName("default")]
+    public string Default { get; init; } = "EU";
 }
 
 /// <summary>Which sign-in methods are on.</summary>
