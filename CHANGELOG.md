@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.9.0 — 2026-12-04
+
+Brings the SDK up to the JS SDK 0.7.0–0.9.0.
+
+- Two-factor: `SetupTotpAsync()`, `EnableTotpAsync(code)`, `DisableTotpAsync(code)`. Sign-in can
+  return `Status == "mfa_setup_required"` (`IsMfaSetupRequired`, application policy
+  "required"); `SetupTotpAsync(mfaToken)` and `EnableTotpAsync(code, mfaToken)` then finish the
+  sign-in. `RecoveryCodes` is empty when the application turned them off. `SignInResult` gains
+  `Status`.
+- Google: `HandleRedirectAsync(url, expectedState)` parses the redirect (state check,
+  `fox_error`, code exchange) and returns `profile_required` with `Fields` (and `Country`) when
+  the application requires fields Google does not give. New
+  `CompleteGoogleSignUpAsync(ticket, country, profile)`: `country` is optional when the redirect
+  carried one; a malformed `phone` throws `invalid_field` before sending.
+- `CheckIpAsync()`: the visitor's IP country and whether the application allows sign-up and
+  sign-in from there (`ip_country_not_allowed`, 403, from the server).
+- `SendSmsCodeAsync(phone)` and `SignInWithSmsAsync(phone, code)`: passwordless sign-in with an
+  SMS code, sent to the region of the user with that phone number.
+
 ## 0.6.0 — 2026-12-04
 
 This release also brings the profile calls of the JavaScript SDK's 0.5.0; there was no .NET 0.5.0.

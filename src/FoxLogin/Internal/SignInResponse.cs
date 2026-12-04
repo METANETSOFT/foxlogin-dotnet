@@ -5,7 +5,7 @@ namespace FoxLogin.Internal;
 
 /// <summary>
 /// Raw shape of a sign-in-step response: either a full session, or
-/// <c>{"status":"mfa_required","mfa_token"}</c>.
+/// <c>{"status":"mfa_required"|"mfa_setup_required","mfa_token"}</c>.
 /// </summary>
 internal sealed record SignInResponse
 {

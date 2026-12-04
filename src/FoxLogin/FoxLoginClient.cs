@@ -183,6 +183,28 @@ public sealed class FoxLoginClient
         return host;
     }
 
+    /// <summary>The region host of the user with this phone number (SMS sign-in), cached per number.</summary>
+    private async Task<string> HostForPhoneAsync(string phone, CancellationToken cancellationToken)
+    {
+        var key = "phone:" + (FoxLoginValidators.NormalizePhone(phone) ?? (phone ?? "").Trim());
+        if (_emailHosts.TryGetValue(key, out var known)) return known;
+
+        LocateResponse? located;
+        try
+        {
+            located = await PostAsync<LocateResponse>("/v1/client/locate", new { phone }, cancellationToken).ConfigureAwait(false);
+        }
+        catch (FoxLoginError e) when (e.Code is not ("rate_limited" or "invalid_publishable_key"))
+        {
+            return BaseUrl;
+        }
+        if (located is null || string.IsNullOrEmpty(located.Host)) return BaseUrl;
+
+        var host = _hostOverrides.TryGetValue(located.Region.ToUpperInvariant(), out var overridden) ? overridden : located.Host.TrimEnd('/');
+        _emailHosts[key] = host;
+        return host;
+    }
+
     private async Task<string> SessionHostAsync(StoredSession? session, CancellationToken cancellationToken)
     {
         if (session is null) return BaseUrl;
@@ -352,6 +374,23 @@ public sealed class FoxLoginClient
         ?? throw new FoxLoginError(0, "empty_response", "The server returned an empty response.");
 
     /// <summary>
+    /// The visitor's IP country and whether the application lets them sign up / sign in from
+    /// there (dashboard: Login settings › General › only listed countries + IP check). Use it to
+    /// explain before the form; the server enforces it anyway (<c>ip_country_not_allowed</c>, 403).
+    /// <see cref="IpCheckResult.Country"/> is null when unknown. Called from your backend, the IP
+    /// is your server's, so call it from the visitor's device or pass the request through.
+    /// </summary>
+    public async Task<IpCheckResult> CheckIpAsync(CancellationToken cancellationToken = default) =>
+        await JsonHttp.SendAsync<IpCheckResult>(
+            _httpClient,
+            HttpMethod.Get,
+            BaseUrl + "/v1/client/ip",
+            new Dictionary<string, string> { ["X-Fox-Publishable-Key"] = _key },
+            null,
+            cancellationToken).ConfigureAwait(false)
+        ?? throw new FoxLoginError(0, "empty_response", "The server returned an empty response.");
+
+    /// <summary>
     /// The application's public configuration: name, region, which sign-in methods are on, the
     /// providers, the user fields the sign-up form should show (off / optional / required) and the
     /// regions. Fetched once and cached; a failed fetch is not cached.
@@ -423,9 +462,94 @@ public sealed class FoxLoginClient
         return await CompleteSignInAsync("/v1/client/oauth/token", new { code }, cancellationToken, host).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// On the redirect URI, with the full URL Google sign-in returned to: returns null when the URL
+    /// is not a Fox Login return; otherwise exchanges <c>fox_code</c> at <c>fox_region</c>
+    /// (<c>signed_in</c> / <c>mfa_required</c> / <c>mfa_setup_required</c>), or, for a new user,
+    /// asks first: <c>country_required</c> (the country) or <c>profile_required</c> (the
+    /// application's required fields in <see cref="GoogleRedirectResult.Fields"/>, plus the
+    /// country when <see cref="GoogleRedirectResult.Country"/> is null). Then call
+    /// <see cref="CompleteGoogleSignUpAsync(string, string?, IReadOnlyDictionary{string, object?}?, CancellationToken)"/>.
+    /// Pass the <paramref name="expectedState"/> you kept for <see cref="GoogleSignInUrl"/>: a
+    /// different <c>state</c> throws <c>invalid_state</c>. A <c>fox_error</c> throws
+    /// <see cref="FoxLoginError"/> with that code.
+    /// </summary>
+    public async Task<GoogleRedirectResult?> HandleRedirectAsync(string url, string? expectedState = null, CancellationToken cancellationToken = default)
+    {
+        var q = ParseQuery(new Uri(url).Query);
+        if (!q.ContainsKey("fox_code") && !q.ContainsKey("fox_status") && !q.ContainsKey("fox_error")) return null;
+
+        if (!string.IsNullOrEmpty(expectedState) && (!q.TryGetValue("state", out var state) || state != expectedState))
+        {
+            throw new FoxLoginError(400, "invalid_state", "The sign-in did not start in this browser. Start again.");
+        }
+        if (q.TryGetValue("fox_error", out var err) && !string.IsNullOrEmpty(err))
+        {
+            throw new FoxLoginError(400, err, $"Google sign-in did not finish ({err}).", retryable: err != "access_denied");
+        }
+        q.TryGetValue("fox_status", out var status);
+        q.TryGetValue("fox_ticket", out var ticket);
+        if (status == GoogleRedirectResult.CountryRequiredStatus)
+        {
+            return new GoogleRedirectResult { Status = status, Ticket = ticket ?? "" };
+        }
+        if (status == GoogleRedirectResult.ProfileRequiredStatus)
+        {
+            q.TryGetValue("fox_fields", out var fields);
+            q.TryGetValue("fox_country", out var country);
+            return new GoogleRedirectResult
+            {
+                Status = status,
+                Ticket = ticket ?? "",
+                Fields = (fields ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries).ToList(),
+                Country = string.IsNullOrEmpty(country) ? null : country,
+            };
+        }
+        q.TryGetValue("fox_code", out var code);
+        q.TryGetValue("fox_region", out var region);
+        var result = await ExchangeGoogleCodeAsync(code ?? "", region, cancellationToken).ConfigureAwait(false);
+        return new GoogleRedirectResult { Status = result.Status, SignIn = result };
+    }
+
+    private static Dictionary<string, string> ParseQuery(string query)
+    {
+        var result = new Dictionary<string, string>();
+        foreach (var part in query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var i = part.IndexOf('=');
+            var key = Uri.UnescapeDataString((i < 0 ? part : part[..i]).Replace('+', ' '));
+            var value = i < 0 ? "" : Uri.UnescapeDataString(part[(i + 1)..].Replace('+', ' '));
+            result.TryAdd(key, value);
+        }
+        return result;
+    }
+
     /// <summary>New Google user: creates the account in the chosen country and signs in.</summary>
     public Task<SignInResult> CompleteGoogleSignUpAsync(string ticket, string country, CancellationToken cancellationToken = default) =>
-        CompleteSignInAsync("/v1/client/oauth/complete", new { ticket, country }, cancellationToken);
+        CompleteGoogleSignUpAsync(ticket, country, profile: null, cancellationToken);
+
+    /// <summary>
+    /// New Google user: creates the account and signs in. <paramref name="country"/> is needed
+    /// unless the redirect carried one (null leaves it out); <paramref name="profile"/> holds the
+    /// required fields from <c>profile_required</c> (and optional ones). A <c>phone</c> value that
+    /// isn't an international number throws <c>invalid_field</c> (status 0) before anything is
+    /// sent. Field errors (<c>missing_field</c>, <c>invalid_field</c>, <c>field_taken</c>) can be
+    /// fixed and sent again with the same ticket.
+    /// </summary>
+    public Task<SignInResult> CompleteGoogleSignUpAsync(string ticket, string? country, IReadOnlyDictionary<string, object?>? profile, CancellationToken cancellationToken = default)
+    {
+        if (profile is not null && profile.TryGetValue("phone", out var phone) && phone is string p && p.Trim().Length > 0 && FoxLoginValidators.NormalizePhone(p) is null)
+        {
+            throw InvalidPhone();
+        }
+        var body = new Dictionary<string, object?> { ["ticket"] = ticket };
+        if (country is not null) body["country"] = country;
+        if (profile is not null) body["profile"] = profile;
+        return CompleteSignInAsync("/v1/client/oauth/complete", body, cancellationToken);
+    }
+
+    private static FoxLoginError InvalidPhone() =>
+        new(0, "invalid_field", "phone: an international number such as +905321234567.", details: new Dictionary<string, object?> { ["field"] = "phone" });
 
     /// <summary>Checks the emailed sign-up code at the address's region and signs in.</summary>
     public async Task<SignInResult> VerifySignUpAsync(string email, string code, CancellationToken cancellationToken = default) =>
@@ -446,6 +570,29 @@ public sealed class FoxLoginClient
     /// <summary>Signs in with the emailed code (passwordless).</summary>
     public async Task<SignInResult> SignInWithCodeAsync(string email, string code, CancellationToken cancellationToken = default) =>
         await CompleteSignInAsync("/v1/client/sign_in/email_code/verify", new { email, code }, cancellationToken, await HostForEmailAsync(email, cancellationToken).ConfigureAwait(false)).ConfigureAwait(false);
+
+    /// <summary>
+    /// SMS sign-in, step 1: sends a 6-digit code to the user with this phone number (international
+    /// format, e.g. <c>+905321234567</c>), at the region of that user. Always resolves to
+    /// <c>code_sent</c>, also when no account has the number. A number without the country code
+    /// throws <c>invalid_field</c> (status 0) before anything is sent. Needs SMS sign-in turned on
+    /// for the application.
+    /// </summary>
+    public async Task<StatusResult> SendSmsCodeAsync(string phone, CancellationToken cancellationToken = default)
+    {
+        var normalized = FoxLoginValidators.NormalizePhone(phone) ?? throw InvalidPhone();
+        var host = await HostForPhoneAsync(normalized, cancellationToken).ConfigureAwait(false);
+        var result = await PostAsync<StatusResult>("/v1/client/sign_in/sms", new { phone = normalized }, cancellationToken, host).ConfigureAwait(false);
+        return result ?? new StatusResult { Status = "code_sent" };
+    }
+
+    /// <summary>SMS sign-in, step 2: the code from the SMS signs the user in (or asks for two-factor).</summary>
+    public async Task<SignInResult> SignInWithSmsAsync(string phone, string code, CancellationToken cancellationToken = default)
+    {
+        var normalized = FoxLoginValidators.NormalizePhone(phone) ?? phone;
+        var host = await HostForPhoneAsync(normalized, cancellationToken).ConfigureAwait(false);
+        return await CompleteSignInAsync("/v1/client/sign_in/sms/verify", new { phone = normalized, code }, cancellationToken, host).ConfigureAwait(false);
+    }
 
     /// <summary>Emails a password reset code. Always resolves to <c>code_sent</c>.</summary>
     public async Task<StatusResult> StartPasswordResetAsync(string email, CancellationToken cancellationToken = default)
@@ -471,6 +618,70 @@ public sealed class FoxLoginClient
         _mfaHosts.TryRemove(mfaToken, out _);
         await SaveAsync(session.User, session.ToTokenPair(), cancellationToken, host).ConfigureAwait(false);
         return session.User;
+    }
+
+    /// <summary>
+    /// Starts two-factor setup: returns the secret and an <c>otpauth://</c> URL to show as a QR
+    /// code. For the signed-in user, or with <paramref name="mfaToken"/> from
+    /// <c>mfa_setup_required</c> during a sign-in in an application that requires two-factor. Not
+    /// active until <see cref="EnableTotpAsync"/>.
+    /// </summary>
+    public async Task<TotpSetup> SetupTotpAsync(string? mfaToken = null, CancellationToken cancellationToken = default) =>
+        await MfaCallAsync<TotpSetup>("/v1/client/mfa/totp/setup", new Dictionary<string, object?>(), mfaToken, cancellationToken).ConfigureAwait(false)
+        ?? throw new FoxLoginError(0, "empty_response", "The server returned an empty response.");
+
+    /// <summary>
+    /// Turns two-factor on with the first <paramref name="code"/> from the authenticator app.
+    /// Returns the one-time recovery codes (empty when the application turned them off) — show
+    /// them once. With <paramref name="mfaToken"/> the waiting sign-in finishes too: the session is
+    /// stored and <see cref="TotpEnableResult.User"/> is the signed-in user.
+    /// </summary>
+    public async Task<TotpEnableResult> EnableTotpAsync(string code, string? mfaToken = null, CancellationToken cancellationToken = default)
+    {
+        var r = await MfaCallAsync<TotpEnableResponse>("/v1/client/mfa/totp/enable", new Dictionary<string, object?> { ["code"] = code }, mfaToken, cancellationToken).ConfigureAwait(false)
+            ?? new TotpEnableResponse();
+        User? user = null;
+        if (mfaToken is not null && r.User is not null && r.AccessToken is not null)
+        {
+            var host = _mfaHosts.TryGetValue(mfaToken, out var h) ? h : BaseUrl;
+            _mfaHosts.TryRemove(mfaToken, out _);
+            var tokens = new TokenPair
+            {
+                SessionId = r.SessionId ?? "",
+                AccessToken = r.AccessToken,
+                RefreshToken = r.RefreshToken ?? "",
+                TokenType = r.TokenType ?? "Bearer",
+                ExpiresIn = r.ExpiresIn,
+            };
+            await SaveAsync(r.User, tokens, cancellationToken, host).ConfigureAwait(false);
+            user = r.User;
+        }
+        return new TotpEnableResult { RecoveryCodes = r.RecoveryCodes ?? new List<string>(), User = user };
+    }
+
+    /// <summary>Turns two-factor off for the signed-in user; needs a current code (or a recovery code).</summary>
+    public async Task DisableTotpAsync(string code, CancellationToken cancellationToken = default) =>
+        await MfaCallAsync<object>("/v1/client/mfa/totp/disable", new Dictionary<string, object?> { ["code"] = code }, null, cancellationToken).ConfigureAwait(false);
+
+    /// <summary>A two-factor call with the access token, or (during a sign-in) with the setup MFA token in the body.</summary>
+    private async Task<T?> MfaCallAsync<T>(string path, Dictionary<string, object?> body, string? mfaToken, CancellationToken cancellationToken)
+    {
+        if (mfaToken is not null)
+        {
+            body["mfa_token"] = mfaToken;
+            var host = _mfaHosts.TryGetValue(mfaToken, out var h) ? h : BaseUrl;
+            return await PostAsync<T>(path, body, cancellationToken, host).ConfigureAwait(false);
+        }
+        var token = await GetTokenAsync(cancellationToken).ConfigureAwait(false)
+            ?? throw new FoxLoginError(401, "signed_out", "Sign in first.");
+        var sessionHost = await SessionHostAsync(CurrentSession(), cancellationToken).ConfigureAwait(false);
+        return await JsonHttp.SendAsync<T>(
+            _httpClient,
+            HttpMethod.Post,
+            sessionHost + path,
+            new Dictionary<string, string> { ["X-Fox-Publishable-Key"] = _key, ["Authorization"] = "Bearer " + token },
+            body,
+            cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>The signed-in user, fresh from the server, with their profile. Throws <c>signed_out</c> (401) without a session.</summary>
@@ -513,8 +724,8 @@ public sealed class FoxLoginClient
     /// <summary>
     /// Posts a sign-in-shaped request and interprets the response: either a session (stored,
     /// a signed-in <see cref="SignInResult"/> returned) or
-    /// <c>{"status":"mfa_required","mfa_token"}</c> (nothing stored, an mfa-required
-    /// <see cref="SignInResult"/> returned).
+    /// <c>{"status":"mfa_required"|"mfa_setup_required","mfa_token"}</c> (nothing stored, the
+    /// matching <see cref="SignInResult"/> returned).
     /// </summary>
     private async Task<SignInResult> CompleteSignInAsync(string path, object body, CancellationToken cancellationToken, string? host = null)
     {
@@ -522,11 +733,11 @@ public sealed class FoxLoginClient
         var response = await PostAsync<SignInResponse>(path, body, cancellationToken, host).ConfigureAwait(false)
             ?? throw new FoxLoginError(0, "empty_response", "The server returned an empty response.");
 
-        if (response.Status == "mfa_required")
+        if (response.Status is SignInResult.MfaRequiredStatus or SignInResult.MfaSetupRequiredStatus)
         {
-            var mfaToken = response.MfaToken ?? throw new FoxLoginError(0, "invalid_response", "mfa_required without mfa_token.");
+            var mfaToken = response.MfaToken ?? throw new FoxLoginError(0, "invalid_response", response.Status + " without mfa_token.");
             _mfaHosts[mfaToken] = host;
-            return SignInResult.MfaRequired(mfaToken);
+            return response.Status == SignInResult.MfaRequiredStatus ? SignInResult.MfaRequired(mfaToken) : SignInResult.MfaSetupRequired(mfaToken);
         }
 
         if (response.User is null || response.SessionId is null || response.AccessToken is null || response.RefreshToken is null)

@@ -112,18 +112,69 @@ addresses have accounts. `SignUpAsync` throws `invalid_email` or `invalid_field`
 var state = Convert.ToHexString(RandomNumberGenerator.GetBytes(16)); // keep it in the user's session
 return Redirect(fox.GoogleSignInUrl("https://your.app/auth/callback", state: state));
 
-// https://your.app/auth/callback — compare Request.Query["state"] first, then:
-var q = Request.Query;
-if (q.ContainsKey("fox_code"))
-    result = await fox.ExchangeGoogleCodeAsync(q["fox_code"]!, q["fox_region"]); // signed in or IsMfaRequired
-else if (q["fox_status"] == "country_required")
-    result = await fox.CompleteGoogleSignUpAsync(q["fox_ticket"]!, "TR"); // ask the user
-else if (q.ContainsKey("fox_error"))
-    { /* e.g. "access_denied" */ }
+// https://your.app/auth/callback — pass the full URL and the state you kept:
+var r = await fox.HandleRedirectAsync(Request.GetDisplayUrl(), expectedState: state); // null: not a Fox Login return
+if (r?.Status == "country_required")
+    await fox.CompleteGoogleSignUpAsync(r.Ticket!, "TR"); // ask the user first
+else if (r?.Status == "profile_required")
+    // The application requires fields Google doesn't give (r.Fields, e.g. ["username"]).
+    // Ask for them (and the country when r.Country is null); fix errors and send again.
+    await fox.CompleteGoogleSignUpAsync(r.Ticket!, r.Country ?? "TR",
+        new Dictionary<string, object?> { ["username"] = "ada" });
+else if (r?.Status == "mfa_required")
+    await fox.VerifyMfaAsync(r.SignIn!.MfaToken!, code);
+// fox_error throws FoxLoginError with that code (e.g. "access_denied").
 ```
+
+`ExchangeGoogleCodeAsync(code, region)` is still there when you read `fox_code` / `fox_region`
+yourself. A `phone` in the profile that isn't an international number throws `invalid_field`
+before anything is sent.
 
 Whether Google shows Fox Login's app or your own Google app is set in the dashboard; the code is
 the same in both cases.
+
+### Sign in with an SMS code
+
+```csharp
+// Dashboard › Login settings › SMS. Users need a phone number in their profile.
+await fox.SendSmsCodeAsync("+905321234567");            // sent at the region of that user
+var r = await fox.SignInWithSmsAsync("+905321234567", code); // like SignInAsync
+```
+
+A number without the country code throws `invalid_field` (status 0) before anything is sent.
+
+### Only some countries (IP check)
+
+```csharp
+// Dashboard › Login settings › General: "Only listed countries" + IP check (sign-up, sign-in).
+var ip = await fox.CheckIpAsync(); // Country "US", SignUpAllowed false, SignInAllowed true, IpCheck true
+if (!ip.SignUpAllowed) ShowMessage("Sign-up is not available in your country.");
+// The server refuses anyway with FoxLoginError code "ip_country_not_allowed" (403).
+```
+
+The IP is the caller's: call it from the visitor's device (a desktop or mobile app), not from
+your backend on their behalf.
+
+### Two-factor authentication
+
+```csharp
+// The signed-in user turns 2FA on in their settings:
+var setup = await fox.SetupTotpAsync();                 // show setup.OtpauthUrl as a QR code
+var enabled = await fox.EnableTotpAsync(code);          // first code from the app
+// show enabled.RecoveryCodes once
+await fox.DisableTotpAsync(code);
+
+// Application policy "required" (dashboard › Login settings › 2FA): a user without 2FA
+// sets it up during sign-in, before getting a session.
+var r = await fox.SignInAsync(email, password);
+if (r.IsMfaSetupRequired) // r.Status == "mfa_setup_required"
+{
+    var qr = await fox.SetupTotpAsync(r.MfaToken);
+    var done = await fox.EnableTotpAsync(code, r.MfaToken); // signed in: done.User
+}
+```
+
+`RecoveryCodes` is empty when the application turned recovery codes off.
 
 ### Sign-up fields
 
