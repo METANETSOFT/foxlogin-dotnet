@@ -29,4 +29,31 @@ public sealed record SessionClaims
 
     [JsonPropertyName("exp")]
     public long Exp { get; init; }
+
+    /// <summary>
+    /// How the user authenticated in this session: <c>pwd</c>, <c>otp</c>, <c>sms</c>,
+    /// <c>google</c>, <c>passkey</c>, <c>totp</c>, <c>recovery</c>, <c>mfa</c>. Empty on older tokens.
+    /// </summary>
+    [JsonPropertyName("amr")]
+    public List<string> Amr { get; init; } = new();
+
+    /// <summary>When the user last authenticated (Unix seconds): sign-in or step-up; a refresh keeps it. Null on older tokens.</summary>
+    [JsonPropertyName("auth_time")]
+    public long? AuthTime { get; init; }
+
+    /// <summary>A second factor was passed in this session.</summary>
+    [JsonPropertyName("mfa")]
+    public bool Mfa { get; init; }
+
+    /// <summary>When the second factor was last passed (Unix seconds), or null.</summary>
+    [JsonPropertyName("mfa_time")]
+    public long? MfaTime { get; init; }
+
+    /// <summary>The user's email, when the application puts it in tokens (<c>token.email_claims</c>).</summary>
+    [JsonPropertyName("email")]
+    public string? Email { get; init; }
+
+    /// <summary>Whether <see cref="Email"/> is verified, when the application puts it in tokens.</summary>
+    [JsonPropertyName("email_verified")]
+    public bool? EmailVerified { get; init; }
 }

@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Text.Json.Serialization;
 using FoxLogin.Models;
 
@@ -17,6 +18,9 @@ internal sealed record SignInResponse
 
     [JsonPropertyName("mfa_token")]
     public string? MfaToken { get; init; }
+
+    [JsonPropertyName("factors")]
+    public List<string>? Factors { get; init; }
 
     [JsonPropertyName("session_id")]
     public string? SessionId { get; init; }

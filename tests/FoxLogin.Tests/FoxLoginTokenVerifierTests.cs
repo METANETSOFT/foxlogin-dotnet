@@ -10,6 +10,8 @@ using Xunit;
 
 namespace FoxLogin.Tests;
 
+// The JWKS cache is static: tests that clear or age it must not run in parallel.
+[Collection("JWKS cache")]
 public class FoxLoginTokenVerifierTests
 {
     private const string Kid = "eu-v1";

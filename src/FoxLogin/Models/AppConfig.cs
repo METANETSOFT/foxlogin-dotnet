@@ -33,6 +33,42 @@ public sealed record AppConfig
     /// <summary>Users live in their country's region: hosts per region and the country → region map. Null on older servers.</summary>
     [JsonPropertyName("regions")]
     public RegionMap? Regions { get; init; }
+
+    /// <summary>How people join: <c>public</c> or <c>invitation_only</c> (hide the sign-up form; people join with <see cref="FoxLoginClient.AcceptInvitationAsync"/>). Null on older servers.</summary>
+    [JsonPropertyName("sign_up")]
+    public SignUpSettings? SignUp { get; init; }
+
+    /// <summary>How a password reset works: <c>code</c> or <c>link</c> (the email links to your page). Null on older servers.</summary>
+    [JsonPropertyName("password_reset")]
+    public PasswordResetSettings? PasswordReset { get; init; }
+
+    /// <summary>Whether passkeys are on. Null on older servers.</summary>
+    [JsonPropertyName("passkeys")]
+    public PasskeySettings? Passkeys { get; init; }
+}
+
+public sealed record SignUpSettings
+{
+    /// <summary><c>public</c> or <c>invitation_only</c>.</summary>
+    [JsonPropertyName("mode")]
+    public string Mode { get; init; } = "public";
+}
+
+public sealed record PasswordResetSettings
+{
+    /// <summary><c>code</c> or <c>link</c>.</summary>
+    [JsonPropertyName("method")]
+    public string Method { get; init; } = "code";
+}
+
+public sealed record PasskeySettings
+{
+    [JsonPropertyName("enabled")]
+    public bool Enabled { get; init; }
+
+    /// <summary>The WebAuthn relying party id.</summary>
+    [JsonPropertyName("rp_id")]
+    public string? RpId { get; init; }
 }
 
 /// <summary>
@@ -60,12 +96,28 @@ public sealed record SignInMethods
 
     [JsonPropertyName("email_code")]
     public bool EmailCode { get; init; }
+
+    /// <summary>Magic links are on (false on older servers).</summary>
+    [JsonPropertyName("magic_link")]
+    public bool MagicLink { get; init; }
 }
 
 public sealed record AppProviders
 {
     [JsonPropertyName("google")]
     public ProviderState Google { get; init; } = new();
+
+    /// <summary>Null on older servers.</summary>
+    [JsonPropertyName("microsoft")]
+    public ProviderState? Microsoft { get; init; }
+
+    /// <summary>Null on older servers.</summary>
+    [JsonPropertyName("github")]
+    public ProviderState? Github { get; init; }
+
+    /// <summary>Null on older servers.</summary>
+    [JsonPropertyName("apple")]
+    public ProviderState? Apple { get; init; }
 }
 
 public sealed record ProviderState

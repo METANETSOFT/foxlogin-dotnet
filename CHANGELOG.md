@@ -1,5 +1,45 @@
 # Changelog
 
+## 0.10.0-beta.1 — 2026-12-10
+
+Pre-release. Brings the JavaScript SDK's 0.10 contract to .NET.
+
+- Token verification picks the key by the token's `kid` and checks the key's own algorithm.
+  Tokens may be signed with Ed25519 (`EdDSA`) or ML-DSA-44 (`ML-DSA-44`, FIPS 204; JWKS keys of
+  type `AKP` as in RFC 9964), checked with `BouncyCastle.Cryptography` (new dependency). Tokens
+  without a `kid`, with `crit` or `b64` headers, or with any other algorithm are refused; `nbf`
+  and an empty `sub` are checked too.
+- `VerifyOptions.Algorithm` (`TokenAlgorithms.EdDsa` / `TokenAlgorithms.MlDsa44`) pins the
+  application's algorithm: a token signed with the other one is refused. `Application.TokenAlg`
+  tells which one an application uses.
+- `VerifyOptions.VerificationKeys`, `VerificationKey.Ed25519` / `VerificationKey.MlDsa44` and
+  `FoxLoginTokenVerifier.ParseJwksKeys` for injected key sets of both types.
+- An unknown `kid` fetches the JWKS again at most every 30 seconds. A failing JWKS endpoint
+  throws `FoxLoginError` `jwks_fetch_failed` instead of `HttpRequestException`.
+- `SessionClaims` gains `Amr`, `AuthTime`, `Mfa`, `MfaTime`, `Email` and `EmailVerified`;
+  `FoxLoginTokenVerifier.RequireFreshAuth(claims, FreshAuthOptions)` throws `step_up_required`
+  (403, `Details["factor"]` `password` or `mfa`).
+- Client: `StepUpAsync` (replaces the access token, keeps the refresh token); sign-up in steps
+  (`StartSignUpAsync`, `CheckSignUpCodeAsync`, `CompleteSignUpAsync`); password reset by link
+  (`StartPasswordResetAsync(email, redirectUrl)`, `CheckPasswordResetLinkAsync`,
+  `ConfirmPasswordResetLinkAsync`); invitations (`LookupInvitationAsync`,
+  `AcceptInvitationAsync`); `OAuthSignInUrl` for Google, Microsoft, GitHub and Apple
+  (`invalid_provider` otherwise); magic links (`SendMagicLinkAsync`, `SignInWithMagicLinkAsync`,
+  and `fox_magic` in `HandleRedirectAsync`); SMS as a second factor (`SendMfaSmsCodeAsync`,
+  `VerifyMfaAsync(mfaToken, code, factor)`, `SetupSmsMfaAsync`, `EnableSmsMfaAsync`,
+  `SendSmsMfaCodeAsync`, `RemoveSmsMfaAsync`); passkeys (registration, list, rename, delete,
+  sign-in and second factor); hosted pages (`CreatePkce`, `HostedSignInUrl`,
+  `HandleHostedRedirectAsync`, `ExchangeHostedCodeAsync`, `HostedSignOutUrlAsync`).
+- `SignInResult.Factors`; `AppConfig` gains `SignUp`, `PasswordReset` and `Passkeys`,
+  `AppProviders` Microsoft, GitHub and Apple, `SignInMethods.MagicLink`. The stored session keeps
+  its id (for the hosted sign-out page).
+- `HandleRedirectAsync`: a `fox_error` message now reads "The sign-in did not finish (…)", and
+  `email_not_verified` is not retryable.
+- Admin: `BatchUsersAsync`, `ListUserPasskeysAsync`, `DeleteUserPasskeyAsync`, invitations
+  (`CreateInvitationAsync`, `BulkInvitationsAsync`, `ListInvitationsAsync`, `GetInvitationAsync`,
+  `RevokeInvitationAsync`, `ResendInvitationAsync`) and providers (`ListProvidersAsync`,
+  `GetProviderAsync`, `UpdateProviderAsync`).
+
 ## 0.9.0 — 2026-12-04
 
 Brings the SDK up to the JS SDK 0.7.0–0.9.0.

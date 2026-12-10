@@ -22,7 +22,7 @@ namespace FoxLogin;
 /// var token = await fox.GetTokenAsync(); // send to your backend as Bearer
 /// </code>
 /// </summary>
-public sealed class FoxLoginClient
+public sealed partial class FoxLoginClient
 {
     private static readonly Regex RegionPattern = new(@"^pk_(?:live|test)_([a-z]{2})_", RegexOptions.Compiled);
 
@@ -37,8 +37,9 @@ public sealed class FoxLoginClient
         return match.Groups[1].Value;
     }
 
-    /// <summary><see cref="Host"/>: host of the user's region; refresh, sign-out and profile calls go there.</summary>
-    private sealed record StoredSession(User User, string RefreshToken, string AccessToken, DateTimeOffset ExpiresAt, string? Host);
+    /// <summary><see cref="Host"/>: host of the user's region; refresh, sign-out and profile calls go there.
+    /// <see cref="SessionId"/>: for the hosted sign-out page (null for sessions stored before 0.10).</summary>
+    private sealed record StoredSession(User User, string RefreshToken, string AccessToken, DateTimeOffset ExpiresAt, string? Host, string? SessionId = null);
 
     public string BaseUrl { get; }
     private readonly string _key;
@@ -95,7 +96,7 @@ public sealed class FoxLoginClient
             if (data is null) throw new JsonException("empty");
             lock (_sessionGate)
             {
-                _session = new StoredSession(data.User, data.RefreshToken, data.AccessToken, DateTimeOffset.FromUnixTimeMilliseconds(data.ExpiresAtUnixMs), data.Host);
+                _session = new StoredSession(data.User, data.RefreshToken, data.AccessToken, DateTimeOffset.FromUnixTimeMilliseconds(data.ExpiresAtUnixMs), data.Host, data.SessionId);
             }
         }
         catch (JsonException)
@@ -104,7 +105,7 @@ public sealed class FoxLoginClient
         }
     }
 
-    private sealed record StoredSessionJson(User User, string RefreshToken, string AccessToken, long ExpiresAtUnixMs, string? Host = null);
+    private sealed record StoredSessionJson(User User, string RefreshToken, string AccessToken, long ExpiresAtUnixMs, string? Host = null, string? SessionId = null);
 
     private Task<T?> PostAsync<T>(string path, object body, CancellationToken cancellationToken, string? host = null) =>
         JsonHttp.SendAsync<T>(
@@ -225,7 +226,8 @@ public sealed class FoxLoginClient
         var expiresAt = DateTimeOffset.UtcNow.AddSeconds(tokens.ExpiresIn);
         lock (_sessionGate)
         {
-            _session = new StoredSession(user, tokens.RefreshToken, tokens.AccessToken, expiresAt, host ?? _session?.Host);
+            var sessionId = string.IsNullOrEmpty(tokens.SessionId) ? _session?.SessionId : tokens.SessionId;
+            _session = new StoredSession(user, tokens.RefreshToken, tokens.AccessToken, expiresAt, host ?? _session?.Host, sessionId);
         }
         await PersistAsync(cancellationToken).ConfigureAwait(false);
         Emit();
@@ -235,7 +237,7 @@ public sealed class FoxLoginClient
     {
         StoredSession? s = CurrentSession();
         if (s is null) return;
-        var json = JsonSerializer.Serialize(new StoredSessionJson(s.User, s.RefreshToken, s.AccessToken, s.ExpiresAt.ToUnixTimeMilliseconds(), s.Host));
+        var json = JsonSerializer.Serialize(new StoredSessionJson(s.User, s.RefreshToken, s.AccessToken, s.ExpiresAt.ToUnixTimeMilliseconds(), s.Host, s.SessionId));
         await _store.SetAsync(_storageKey, json, cancellationToken).ConfigureAwait(false);
     }
 
@@ -445,7 +447,7 @@ public sealed class FoxLoginClient
     /// On the redirect URI: exchanges the <c>fox_code</c> query parameter for a session, with the
     /// same result as <see cref="SignInAsync"/>. When the return carries
     /// <c>fox_status=country_required</c> and <c>fox_ticket</c> instead, ask the user's country and
-    /// call <see cref="CompleteGoogleSignUpAsync"/>; <c>fox_error</c> means the sign-in did not finish.
+    /// call <see cref="CompleteGoogleSignUpAsync(string, string?, IReadOnlyDictionary{string, object?}?, CancellationToken)"/>; <c>fox_error</c> means the sign-in did not finish.
     /// Pass the <c>fox_region</c> query parameter too, with the overload that takes a region.
     /// </summary>
     public Task<SignInResult> ExchangeGoogleCodeAsync(string code, CancellationToken cancellationToken = default) =>
@@ -472,12 +474,22 @@ public sealed class FoxLoginClient
     /// <see cref="CompleteGoogleSignUpAsync(string, string?, IReadOnlyDictionary{string, object?}?, CancellationToken)"/>.
     /// Pass the <paramref name="expectedState"/> you kept for <see cref="GoogleSignInUrl"/>: a
     /// different <c>state</c> throws <c>invalid_state</c>. A <c>fox_error</c> throws
-    /// <see cref="FoxLoginError"/> with that code.
+    /// <see cref="FoxLoginError"/> with that code. The same works for every provider of
+    /// <see cref="OAuthSignInUrl"/>, and for a magic link (<c>fox_magic</c>, see
+    /// <see cref="SendMagicLinkAsync"/>): that one signs in without a state check, because the
+    /// link may be opened in another browser than the one that asked for it.
     /// </summary>
     public async Task<GoogleRedirectResult?> HandleRedirectAsync(string url, string? expectedState = null, CancellationToken cancellationToken = default)
     {
         var q = ParseQuery(new Uri(url).Query);
-        if (!q.ContainsKey("fox_code") && !q.ContainsKey("fox_status") && !q.ContainsKey("fox_error")) return null;
+        if (!q.ContainsKey("fox_code") && !q.ContainsKey("fox_status") && !q.ContainsKey("fox_error") && !q.ContainsKey("fox_magic")) return null;
+
+        if (q.TryGetValue("fox_magic", out var magic) && !string.IsNullOrEmpty(magic))
+        {
+            q.TryGetValue("fox_region", out var magicRegion);
+            var signIn = await SignInWithMagicLinkAsync(magic, magicRegion, cancellationToken).ConfigureAwait(false);
+            return new GoogleRedirectResult { Status = signIn.Status, SignIn = signIn };
+        }
 
         if (!string.IsNullOrEmpty(expectedState) && (!q.TryGetValue("state", out var state) || state != expectedState))
         {
@@ -485,7 +497,7 @@ public sealed class FoxLoginClient
         }
         if (q.TryGetValue("fox_error", out var err) && !string.IsNullOrEmpty(err))
         {
-            throw new FoxLoginError(400, err, $"Google sign-in did not finish ({err}).", retryable: err != "access_denied");
+            throw new FoxLoginError(400, err, $"The sign-in did not finish ({err}).", retryable: err is not ("access_denied" or "email_not_verified"));
         }
         q.TryGetValue("fox_status", out var status);
         q.TryGetValue("fox_ticket", out var ticket);
@@ -595,10 +607,20 @@ public sealed class FoxLoginClient
     }
 
     /// <summary>Emails a password reset code. Always resolves to <c>code_sent</c>.</summary>
-    public async Task<StatusResult> StartPasswordResetAsync(string email, CancellationToken cancellationToken = default)
+    public Task<StatusResult> StartPasswordResetAsync(string email, CancellationToken cancellationToken = default) =>
+        StartPasswordResetAsync(email, redirectUrl: null, cancellationToken);
+
+    /// <summary>
+    /// Emails a password reset code, or, for applications that reset by link, a link to
+    /// <paramref name="redirectUrl"/> (one of the application's redirect URLs) carrying a
+    /// <c>prt_…</c> token: see <see cref="CheckPasswordResetLinkAsync"/>. Null sends none.
+    /// </summary>
+    public async Task<StatusResult> StartPasswordResetAsync(string email, string? redirectUrl, CancellationToken cancellationToken = default)
     {
         var host = await HostForEmailAsync(email, cancellationToken).ConfigureAwait(false);
-        var result = await PostAsync<StatusResult>("/v1/client/password_reset", new { email }, cancellationToken, host).ConfigureAwait(false);
+        var body = new Dictionary<string, object?> { ["email"] = email };
+        if (!string.IsNullOrEmpty(redirectUrl)) body["redirect_url"] = redirectUrl;
+        var result = await PostAsync<StatusResult>("/v1/client/password_reset", body, cancellationToken, host).ConfigureAwait(false);
         return result ?? new StatusResult();
     }
 
@@ -610,10 +632,20 @@ public sealed class FoxLoginClient
     /// Second step when a sign-in returned <see cref="SignInResult.IsMfaRequired"/>: a TOTP or
     /// recovery code, checked at the region that issued the MFA token.
     /// </summary>
-    public async Task<User> VerifyMfaAsync(string mfaToken, string code, CancellationToken cancellationToken = default)
+    public Task<User> VerifyMfaAsync(string mfaToken, string code, CancellationToken cancellationToken = default) =>
+        VerifyMfaAsync(mfaToken, code, factor: null, cancellationToken);
+
+    /// <summary>
+    /// Same as <see cref="VerifyMfaAsync(string, string, CancellationToken)"/> for a given
+    /// <paramref name="factor"/>: <c>totp</c>, <c>recovery</c> or <c>sms</c> (after
+    /// <see cref="SendMfaSmsCodeAsync"/>). Null lets the server decide.
+    /// </summary>
+    public async Task<User> VerifyMfaAsync(string mfaToken, string code, string? factor, CancellationToken cancellationToken = default)
     {
         var host = _mfaHosts.TryGetValue(mfaToken, out var h) ? h : BaseUrl;
-        var session = await PostAsync<Session>("/v1/client/sign_in/mfa", new { mfa_token = mfaToken, code }, cancellationToken, host).ConfigureAwait(false)
+        var body = new Dictionary<string, object?> { ["mfa_token"] = mfaToken, ["code"] = code };
+        if (!string.IsNullOrEmpty(factor)) body["factor"] = factor;
+        var session = await PostAsync<Session>("/v1/client/sign_in/mfa", body, cancellationToken, host).ConfigureAwait(false)
             ?? throw new FoxLoginError(0, "empty_response", "The server returned an empty response.");
         _mfaHosts.TryRemove(mfaToken, out _);
         await SaveAsync(session.User, session.ToTokenPair(), cancellationToken, host).ConfigureAwait(false);
@@ -737,7 +769,9 @@ public sealed class FoxLoginClient
         {
             var mfaToken = response.MfaToken ?? throw new FoxLoginError(0, "invalid_response", response.Status + " without mfa_token.");
             _mfaHosts[mfaToken] = host;
-            return response.Status == SignInResult.MfaRequiredStatus ? SignInResult.MfaRequired(mfaToken) : SignInResult.MfaSetupRequired(mfaToken);
+            return response.Status == SignInResult.MfaRequiredStatus
+                ? SignInResult.MfaRequired(mfaToken, response.Factors)
+                : SignInResult.MfaSetupRequired(mfaToken, response.Factors);
         }
 
         if (response.User is null || response.SessionId is null || response.AccessToken is null || response.RefreshToken is null)

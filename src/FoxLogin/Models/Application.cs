@@ -43,6 +43,13 @@ public sealed record Application
 
     [JsonPropertyName("created_at")]
     public string CreatedAt { get; init; } = "";
+
+    /// <summary>
+    /// The signature algorithm of the application's session tokens: <c>EdDSA</c> or
+    /// <c>ML-DSA-44</c>. Pin it with <see cref="VerifyOptions.Algorithm"/>. Null on older servers.
+    /// </summary>
+    [JsonPropertyName("token_alg")]
+    public string? TokenAlg { get; init; }
 }
 
 public sealed record ApplicationList

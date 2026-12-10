@@ -1,3 +1,6 @@
+using System;
+using System.Collections.Generic;
+
 namespace FoxLogin.Models;
 
 /// <summary>
@@ -8,7 +11,7 @@ namespace FoxLogin.Models;
 /// <list type="bullet">
 /// <item><c>signed_in</c>: done, <see cref="User"/> is set.</item>
 /// <item><c>mfa_required</c> (<see cref="IsMfaRequired"/>): ask for the 6-digit (or recovery)
-/// code, then <see cref="FoxLoginClient.VerifyMfaAsync"/>.</item>
+/// code, then <see cref="FoxLoginClient.VerifyMfaAsync(string, string, System.Threading.CancellationToken)"/>.</item>
 /// <item><c>mfa_setup_required</c> (<see cref="IsMfaSetupRequired"/>): the application requires
 /// two-factor and this user has none yet: show the QR from
 /// <see cref="FoxLoginClient.SetupTotpAsync"/> with <see cref="MfaToken"/>, then
@@ -30,9 +33,23 @@ public sealed record SignInResult
     public User? User { get; init; }
     public string? MfaToken { get; init; }
 
+    /// <summary>
+    /// With <c>mfa_required</c>: the second factors the user can use (<c>totp</c>, <c>sms</c>,
+    /// <c>passkey</c>), when the server sends them; empty otherwise. For <c>sms</c> call
+    /// <see cref="FoxLoginClient.SendMfaSmsCodeAsync"/>, for <c>passkey</c>
+    /// <see cref="FoxLoginClient.StartPasskeyMfaAsync"/>.
+    /// </summary>
+    public IReadOnlyList<string> Factors { get; init; } = Array.Empty<string>();
+
     public static SignInResult SignedIn(User user) => new() { Status = SignedInStatus, IsMfaRequired = false, User = user };
 
-    public static SignInResult MfaRequired(string mfaToken) => new() { Status = MfaRequiredStatus, IsMfaRequired = true, MfaToken = mfaToken };
+    public static SignInResult MfaRequired(string mfaToken) => MfaRequired(mfaToken, null);
 
-    public static SignInResult MfaSetupRequired(string mfaToken) => new() { Status = MfaSetupRequiredStatus, IsMfaRequired = false, MfaToken = mfaToken };
+    public static SignInResult MfaRequired(string mfaToken, IReadOnlyList<string>? factors) =>
+        new() { Status = MfaRequiredStatus, IsMfaRequired = true, MfaToken = mfaToken, Factors = factors ?? Array.Empty<string>() };
+
+    public static SignInResult MfaSetupRequired(string mfaToken) => MfaSetupRequired(mfaToken, null);
+
+    public static SignInResult MfaSetupRequired(string mfaToken, IReadOnlyList<string>? factors) =>
+        new() { Status = MfaSetupRequiredStatus, IsMfaRequired = false, MfaToken = mfaToken, Factors = factors ?? Array.Empty<string>() };
 }

@@ -10,7 +10,8 @@ dotnet add package FoxLogin
 ```
 
 Targets `net8.0`. Ed25519 verification is provided by `NSec.Cryptography` (bundles libsodium
-natively, no system package required).
+natively, no system package required) and ML-DSA-44 verification by `BouncyCastle.Cryptography`
+(managed code). This is a pre-release: `dotnet add package FoxLogin --prerelease`.
 
 ## Client quick start (end users — publishable key)
 
@@ -47,8 +48,9 @@ await fox.SignOutAsync();
 
 `SignInAsync`, `VerifySignUpAsync`, `SignInWithCodeAsync` and `ConfirmPasswordResetAsync` all
 return this `SignInResult`: `IsMfaRequired == false` (with `User` set) when no second factor is
-configured, or `IsMfaRequired == true` (with `MfaToken` set) when the user has TOTP on — nothing
-is stored until `VerifyMfaAsync` succeeds.
+configured, or `IsMfaRequired == true` (with `MfaToken` set) when the user has a second factor —
+nothing is stored until `VerifyMfaAsync` succeeds. `Factors` lists the second factors the user
+has (`totp`, `sms`, `passkey`) when the server sends them.
 
 Passwordless sign-in and password reset are also available:
 
@@ -155,6 +157,90 @@ if (!ip.SignUpAllowed) ShowMessage("Sign-up is not available in your country.");
 The IP is the caller's: call it from the visitor's device (a desktop or mobile app), not from
 your backend on their behalf.
 
+### Sign-up in steps, reset links, magic links and other providers
+
+```csharp
+// Sign-up in steps: the address first, then the code, then the password.
+await fox.StartSignUpAsync("a@b.com", "DE");
+await fox.CheckSignUpCodeAsync("a@b.com", "123456");   // optional early check
+var signedUp = await fox.CompleteSignUpAsync("a@b.com", "123456", "secret", name: "Ada");
+
+// Password reset by link: the email links to your page with a prt_... token.
+await fox.StartPasswordResetAsync("a@b.com", "https://app.example.com/reset");
+await fox.CheckPasswordResetLinkAsync(token);           // is the link still good?
+await fox.ConfirmPasswordResetLinkAsync(token, "new-secret");
+
+// Magic link: the email links back with fox_magic and fox_region; HandleRedirectAsync signs
+// in there, without a state check (the link may be opened in another browser).
+await fox.SendMagicLinkAsync("a@b.com", "https://app.example.com/callback");
+
+// Google, Microsoft, GitHub or Apple; the return is handled by HandleRedirectAsync.
+var url = fox.OAuthSignInUrl("github", "https://app.example.com/callback", state);
+```
+
+Any other provider throws `invalid_provider` (status 0, `Details["field"] == "provider"`). With
+`sms` in `Factors`, `SendMfaSmsCodeAsync(mfaToken)` sends the code and
+`VerifyMfaAsync(mfaToken, code, "sms")` checks it. A signed-in user manages SMS two-factor with
+`SetupSmsMfaAsync`, `EnableSmsMfaAsync`, `SendSmsMfaCodeAsync` and `RemoveSmsMfaAsync`;
+`SetupSmsMfaAsync(phone, mfaToken)` and `EnableSmsMfaAsync(code, mfaToken)` also work during a
+sign-in that returned `mfa_setup_required`.
+
+### Passkeys
+
+The SDK returns the WebAuthn options and sends back the credential your platform's authenticator
+API produced (any JSON value, such as a `JsonElement`); it does not show a passkey prompt itself.
+
+```csharp
+var challenge = await fox.StartPasskeyRegistrationAsync();   // signed in
+// ...create the credential with challenge.Options...
+var passkey = await fox.FinishPasskeyRegistrationAsync(challenge.PasskeyToken, credential, "Laptop");
+await fox.ListPasskeysAsync();
+await fox.RenamePasskeyAsync(passkey.Id, "Work laptop");
+await fox.DeletePasskeyAsync(passkey.Id);
+
+var login = await fox.StartPasskeySignInAsync();             // sign in with a passkey
+var signedIn = await fox.FinishPasskeySignInAsync(login.PasskeyToken, assertion);
+// As a second factor: StartPasskeyMfaAsync(mfaToken) / FinishPasskeyMfaAsync(...)
+```
+
+### Invitations
+
+An invitation email links to your redirect URL with a `fit_...` token.
+
+```csharp
+var info = await fox.LookupInvitationAsync(token);     // application, email, info.Password.Required
+var joined = await fox.AcceptInvitationAsync(token, password: "secret");
+```
+
+Both go to the token's region and follow one `wrong_region` answer.
+
+### Hosted sign-in pages
+
+Fox Login can host the sign-in, sign-up and password reset pages. The client builds the URL with
+S256 PKCE and a state, and exchanges the returned code at the region the page names.
+
+```csharp
+var pkce = FoxLoginClient.CreatePkce();
+var url = fox.HostedSignInUrl("https://app.example.com/callback", state, pkce.CodeChallenge, page: "sign-in");
+// keep state and pkce.CodeVerifier in the user's session, redirect the browser to url
+
+// On the callback page (code, state, fox_region):
+var result = await fox.HandleHostedRedirectAsync(callbackUrl, state, pkce.CodeVerifier, "https://app.example.com/callback");
+
+var signOutUrl = await fox.HostedSignOutUrlAsync("https://app.example.com/");
+```
+
+`page` is `sign-in`, `sign-up` or `reset-password`. A state that does not match throws
+`invalid_state` (400); a refused code `invalid_grant` (400, `Details["reason"]`).
+
+### Step-up before a sensitive action
+
+```csharp
+// Your backend answered step_up_required; confirm it is the user:
+var facts = await fox.StepUpAsync(password: password);   // or StepUpAsync(code: code) for TOTP, recovery or SMS
+// The stored access token is replaced; the refresh token stays the same.
+```
+
 ### Two-factor authentication
 
 ```csharp
@@ -219,6 +305,30 @@ catch (FoxLoginError e)
 }
 ```
 
+Tokens are signed with Ed25519 (`EdDSA`) or ML-DSA-44 (`ML-DSA-44`, FIPS 204, keys of type
+`AKP` as in RFC 9964), depending on the application. The key is picked by the token's `kid` from
+the JWKS (cached for an hour; an unknown `kid` fetches it again at most every 30 seconds) and
+must have the token's algorithm. Tokens without a `kid`, with `crit` or `b64` headers, or with any
+other algorithm are refused. When you know which algorithm your application signs with
+(`Application.TokenAlg`), pin it, so a token signed with the other one is refused:
+
+```csharp
+var claims = await FoxLoginTokenVerifier.VerifyTokenAsync(bearerToken, new VerifyOptions
+{
+    ApplicationId = "app_123",
+    Algorithm = TokenAlgorithms.MlDsa44, // or TokenAlgorithms.EdDsa
+});
+```
+
+`SessionClaims` also carries the auth facts: `Amr` (e.g. `["pwd", "totp", "mfa"]`), `AuthTime`,
+`Mfa`, `MfaTime`, `Email` and `EmailVerified`. Before a sensitive action, check them:
+
+```csharp
+FoxLoginTokenVerifier.RequireFreshAuth(claims, new FreshAuthOptions { MaxAge = TimeSpan.FromMinutes(5) });
+// Throws FoxLoginError: Code "step_up_required", Status 403, Details["factor"] "password" or "mfa".
+// Send it to the client, which calls StepUpAsync and sends the request again.
+```
+
 ```csharp
 // A secret key (sk_live_...) belongs to one application. Copy it from the application's API keys tab.
 var admin = new FoxLoginAdminClient(new FoxLoginAdminClientOptions
@@ -242,6 +352,32 @@ var app = await org.CreateApplicationAsync(new CreateApplicationRequest { Name =
 ```
 
 Keep both keys on your server. Never ship them to a browser or app.
+
+### More of the management API
+
+```csharp
+var batch = await admin.BatchUsersAsync("app_123", new[] { "usr_1", "usr_2" }); // batch.Data, batch.NotFound
+await admin.ListUserPasskeysAsync("app_123", "usr_1");
+await admin.DeleteUserPasskeyAsync("app_123", "usr_1", "pk_1");
+
+var inv = await admin.CreateInvitationAsync("app_123", new CreateInvitationRequest { Email = "new@user.com", Country = "TR" });
+await admin.BulkInvitationsAsync("app_123", new BulkInvitationsRequest { Emails = new[] { "a@b.com", "c@d.com" }, Country = "TR" });
+var page = await admin.ListInvitationsAsync("app_123", status: "pending"); // page.NextCursor
+await admin.ResendInvitationAsync("app_123", inv.Id);
+await admin.RevokeInvitationAsync("app_123", inv.Id);
+
+await admin.ListProvidersAsync("app_123");
+await admin.UpdateProviderAsync("app_123", "github", new UpdateProviderRequest
+{
+    Enabled = true,
+    Mode = "custom",
+    Credentials = new ProviderCredentials
+    {
+        ClientId = "Iv1.abc",
+        ClientSecret = Environment.GetEnvironmentVariable("GITHUB_CLIENT_SECRET"),
+    },
+});
+```
 
 ### ASP.NET Core middleware
 
@@ -308,7 +444,9 @@ Inject an `HttpClient` built on a fake `HttpMessageHandler` via the `HttpClient`
 `FoxLoginClientOptions` / `FoxLoginAdminClientOptions` — see
 `tests/FoxLogin.Tests/FakeHttpMessageHandler.cs` in this repository for the helper used by the
 SDK's own test suite. `FoxLoginTokenVerifier.VerifyTokenAsync` takes an injectable key set via
-`VerifyOptions.Keys` so tests can verify against locally generated Ed25519 keys.
+`VerifyOptions.Keys` (Ed25519) or `VerifyOptions.VerificationKeys` (both types, for example from
+`FoxLoginTokenVerifier.ParseJwksKeys(jwksJson)`) so tests can verify against locally generated
+keys.
 
 ## Development
 
@@ -319,7 +457,7 @@ dotnet test
 ## SDK contract
 
 This SDK implements the client parts of [Fox Login's cross-SDK contract](SDK-SPEC.md) at
-version 0.3 (two-factor sign-in).
+version 0.10.
 
 ## License
 
