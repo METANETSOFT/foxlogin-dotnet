@@ -37,9 +37,12 @@ public sealed partial class FoxLoginClient
         return match.Groups[1].Value;
     }
 
-    /// <summary><see cref="Host"/>: host of the user's region; refresh, sign-out and profile calls go there.
+    /// <summary><see cref="Host"/>: a host a region named for this account with <c>409 wrong_region</c>
+    /// (<see cref="HostRegion"/> is set then). Without <see cref="HostRegion"/> it is the host the
+    /// sign-in went to, kept by older versions and not used: calls after sign-in go to the host of
+    /// the account's region.
     /// <see cref="SessionId"/>: for the hosted sign-out page (null for sessions stored before 0.10).</summary>
-    private sealed record StoredSession(User User, string RefreshToken, string AccessToken, DateTimeOffset ExpiresAt, string? Host, string? SessionId = null);
+    private sealed record StoredSession(User User, string RefreshToken, string AccessToken, DateTimeOffset ExpiresAt, string? Host, string? SessionId = null, string? HostRegion = null);
 
     public string BaseUrl { get; }
     private readonly string _key;
@@ -59,6 +62,8 @@ public sealed partial class FoxLoginClient
     private readonly Task _loaded;
 
     private readonly IReadOnlyDictionary<string, string> _hostOverrides;
+    /// <summary>The region of the publishable key (<c>EU</c> for <c>pk_live_eu_…</c>), or <c>""</c>.</summary>
+    private readonly string _entryRegion;
     private readonly object _configGate = new();
     private Task<AppConfig>? _configTask;
 
@@ -78,6 +83,8 @@ public sealed partial class FoxLoginClient
         _storageKey = "foxlogin:" + _key[..Math.Min(24, _key.Length)];
         _hostOverrides = (options.RegionHosts ?? new Dictionary<string, string>())
             .ToDictionary(kv => kv.Key.ToUpperInvariant(), kv => kv.Value.TrimEnd('/'));
+        var entry = RegionPattern.Match(_key);
+        _entryRegion = entry.Success ? entry.Groups[1].Value.ToUpperInvariant() : "";
 
         _loaded = LoadAsync();
     }
@@ -96,7 +103,8 @@ public sealed partial class FoxLoginClient
             if (data is null) throw new JsonException("empty");
             lock (_sessionGate)
             {
-                _session = new StoredSession(data.User, data.RefreshToken, data.AccessToken, DateTimeOffset.FromUnixTimeMilliseconds(data.ExpiresAtUnixMs), data.Host, data.SessionId);
+                _session = new StoredSession(data.User, data.RefreshToken, data.AccessToken, DateTimeOffset.FromUnixTimeMilliseconds(data.ExpiresAtUnixMs), data.Host, data.SessionId,
+                    string.IsNullOrEmpty(data.HostRegion) ? null : data.HostRegion);
             }
         }
         catch (JsonException)
@@ -105,7 +113,7 @@ public sealed partial class FoxLoginClient
         }
     }
 
-    private sealed record StoredSessionJson(User User, string RefreshToken, string AccessToken, long ExpiresAtUnixMs, string? Host = null, string? SessionId = null);
+    private sealed record StoredSessionJson(User User, string RefreshToken, string AccessToken, long ExpiresAtUnixMs, string? Host = null, string? SessionId = null, string? HostRegion = null);
 
     private Task<T?> PostAsync<T>(string path, object body, CancellationToken cancellationToken, string? host = null) =>
         JsonHttp.SendAsync<T>(
@@ -206,11 +214,97 @@ public sealed partial class FoxLoginClient
         return host;
     }
 
+    /// <summary>
+    /// Host of the region the signed-in account lives in: every call after sign-in (refresh,
+    /// sign-out, profile, password, sessions, MFA, step-up, passkeys, SMS) goes there, whichever
+    /// host the sign-in went to. A host learned from <c>409 wrong_region</c> wins. The entry host
+    /// when signed out.
+    /// </summary>
     private async Task<string> SessionHostAsync(StoredSession? session, CancellationToken cancellationToken)
     {
         if (session is null) return BaseUrl;
-        if (session.Host is not null) return session.Host;
-        return string.IsNullOrEmpty(session.User.Region) ? BaseUrl : await HostOfAsync(session.User.Region, cancellationToken).ConfigureAwait(false);
+        if (session.Host is not null && session.HostRegion is not null) return session.Host;
+        var region = AccountRegion(session);
+        if (region is null) return session.Host ?? BaseUrl;
+        if (_hostOverrides.TryGetValue(region, out var overridden)) return overridden;
+        // The entry region's host is BaseUrl (tests and self-hosting may override it).
+        if (region == _entryRegion) return BaseUrl;
+        return await HostOfAsync(region, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The host of the region the signed-in user's account lives in (the entry host when signed
+    /// out). For your own calls to the end-user API with <see cref="GetTokenAsync"/>.
+    /// </summary>
+    public async Task<string> AccountHostAsync(CancellationToken cancellationToken = default)
+    {
+        await _loaded.ConfigureAwait(false);
+        return await SessionHostAsync(CurrentSession(), cancellationToken).ConfigureAwait(false);
+    }
+
+    private static readonly Regex UserRegionPattern = new(@"^usr_([a-z]{2})_", RegexOptions.Compiled);
+
+    /// <summary>
+    /// The region the signed-in account lives in: the user's <c>region</c>, else the <c>rgn</c>
+    /// claim of the access token, else the region in the user id (<c>usr_tr_…</c>). Null when
+    /// none names one.
+    /// </summary>
+    private static string? AccountRegion(StoredSession session)
+    {
+        if (!string.IsNullOrWhiteSpace(session.User.Region)) return session.User.Region.ToUpperInvariant();
+        if (RgnOfToken(session.AccessToken) is { } rgn) return rgn;
+        var m = UserRegionPattern.Match(session.User.Id ?? "");
+        return m.Success ? m.Groups[1].Value.ToUpperInvariant() : null;
+    }
+
+    /// <summary>The <c>rgn</c> claim of a JWT (read, not verified); null when it has none.</summary>
+    private static string? RgnOfToken(string token)
+    {
+        var parts = (token ?? "").Split('.');
+        if (parts.Length < 2) return null;
+        try
+        {
+            var b64 = parts[1].Replace('-', '+').Replace('_', '/').TrimEnd('=');
+            b64 = b64.PadRight(b64.Length + (4 - b64.Length % 4) % 4, '=');
+            using var doc = JsonDocument.Parse(Convert.FromBase64String(b64));
+            return doc.RootElement.ValueKind == JsonValueKind.Object
+                && doc.RootElement.TryGetProperty("rgn", out var rgn)
+                && rgn.ValueKind == JsonValueKind.String
+                && !string.IsNullOrWhiteSpace(rgn.GetString())
+                ? rgn.GetString()!.ToUpperInvariant()
+                : null;
+        }
+        catch (Exception e) when (e is FormatException or JsonException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// A call after sign-in at the account's host (<paramref name="token"/> null sends no
+    /// Authorization); follows one <c>409 wrong_region</c> and remembers the host it names.
+    /// </summary>
+    private async Task<T?> AtAccountHostAsync<T>(HttpMethod method, string path, object? body, string? token, CancellationToken cancellationToken)
+    {
+        var headers = new Dictionary<string, string> { ["X-Fox-Publishable-Key"] = _key };
+        if (token is not null) headers["Authorization"] = "Bearer " + token;
+        var host = await SessionHostAsync(CurrentSession(), cancellationToken).ConfigureAwait(false);
+        try
+        {
+            return await JsonHttp.SendAsync<T>(_httpClient, method, host + path, headers, body, cancellationToken).ConfigureAwait(false);
+        }
+        catch (FoxLoginError e) when (WrongRegionHost(e) is { } next)
+        {
+            var region = ((e.Details.TryGetValue("region", out var r) ? r?.ToString() : null) ?? "").Trim().ToUpperInvariant();
+            bool had;
+            lock (_sessionGate)
+            {
+                had = _session is not null;
+                if (had) _session = _session! with { Host = next, HostRegion = region.Length > 0 ? region : "?" };
+            }
+            if (had) await PersistAsync(cancellationToken).ConfigureAwait(false);
+            return await JsonHttp.SendAsync<T>(_httpClient, method, next + path, headers, body, cancellationToken).ConfigureAwait(false);
+        }
     }
 
     private StoredSession? CurrentSession()
@@ -227,7 +321,9 @@ public sealed partial class FoxLoginClient
         lock (_sessionGate)
         {
             var sessionId = string.IsNullOrEmpty(tokens.SessionId) ? _session?.SessionId : tokens.SessionId;
-            _session = new StoredSession(user, tokens.RefreshToken, tokens.AccessToken, expiresAt, host ?? _session?.Host, sessionId);
+            // A new sign-in (host given) drops a host learned from wrong_region.
+            _session = new StoredSession(user, tokens.RefreshToken, tokens.AccessToken, expiresAt, host ?? _session?.Host, sessionId,
+                host is null ? _session?.HostRegion : null);
         }
         await PersistAsync(cancellationToken).ConfigureAwait(false);
         Emit();
@@ -237,7 +333,7 @@ public sealed partial class FoxLoginClient
     {
         StoredSession? s = CurrentSession();
         if (s is null) return;
-        var json = JsonSerializer.Serialize(new StoredSessionJson(s.User, s.RefreshToken, s.AccessToken, s.ExpiresAt.ToUnixTimeMilliseconds(), s.Host, s.SessionId));
+        var json = JsonSerializer.Serialize(new StoredSessionJson(s.User, s.RefreshToken, s.AccessToken, s.ExpiresAt.ToUnixTimeMilliseconds(), s.Host, s.SessionId, s.HostRegion));
         await _store.SetAsync(_storageKey, json, cancellationToken).ConfigureAwait(false);
     }
 
@@ -706,14 +802,7 @@ public sealed partial class FoxLoginClient
         }
         var token = await GetTokenAsync(cancellationToken).ConfigureAwait(false)
             ?? throw new FoxLoginError(401, "signed_out", "Sign in first.");
-        var sessionHost = await SessionHostAsync(CurrentSession(), cancellationToken).ConfigureAwait(false);
-        return await JsonHttp.SendAsync<T>(
-            _httpClient,
-            HttpMethod.Post,
-            sessionHost + path,
-            new Dictionary<string, string> { ["X-Fox-Publishable-Key"] = _key, ["Authorization"] = "Bearer " + token },
-            body,
-            cancellationToken).ConfigureAwait(false);
+        return await AtAccountHostAsync<T>(HttpMethod.Post, path, body, token, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>The signed-in user, fresh from the server, with their profile. Throws <c>signed_out</c> (401) without a session.</summary>
@@ -740,14 +829,7 @@ public sealed partial class FoxLoginClient
     {
         var token = await GetTokenAsync(cancellationToken).ConfigureAwait(false)
             ?? throw new FoxLoginError(401, "signed_out", "Sign in first.");
-        var host = await SessionHostAsync(CurrentSession(), cancellationToken).ConfigureAwait(false);
-        var user = await JsonHttp.SendAsync<User>(
-            _httpClient,
-            method,
-            host + "/v1/client/profile",
-            new Dictionary<string, string> { ["Authorization"] = "Bearer " + token },
-            body,
-            cancellationToken).ConfigureAwait(false)
+        var user = await AtAccountHostAsync<User>(method, "/v1/client/profile", body, token, cancellationToken).ConfigureAwait(false)
             ?? throw new FoxLoginError(0, "empty_response", "The server returned an empty response.");
         await UpdateStoredUserAsync(user, cancellationToken).ConfigureAwait(false);
         return user;
@@ -868,8 +950,7 @@ public sealed partial class FoxLoginClient
 
         try
         {
-            var host = await SessionHostAsync(session, cancellationToken).ConfigureAwait(false);
-            var tokens = await PostAsync<TokenPair>("/v1/client/token", new { refresh_token = session.RefreshToken }, cancellationToken, host).ConfigureAwait(false)
+            var tokens = await AtAccountHostAsync<TokenPair>(HttpMethod.Post, "/v1/client/token", new { refresh_token = session.RefreshToken }, null, cancellationToken).ConfigureAwait(false)
                 ?? throw new FoxLoginError(0, "empty_response", "The server returned an empty response.");
             await SaveAsync(session.User, tokens, cancellationToken).ConfigureAwait(false);
             return tokens.AccessToken;

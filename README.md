@@ -78,8 +78,7 @@ encrypted cookie, Keychain/Keystore on mobile via MAUI, etc.
 You never pick a region. Each user is stored in the region of the country they choose at
 sign-up (Türkiye → TR, every other country → EU), and the SDK sends every call to the right
 place: sign-up to the country's region, sign-in, codes and password reset to the region that has
-the address (it asks `/v1/client/locate` once per address), session calls (refresh, sign-out,
-two-factor, profile) to the user's region. Your code is the same for every user.
+the address (it asks `/v1/client/locate` once per address), every call after sign-in (refresh, sign-out, profile, 2FA, step-up, passkeys, SMS) to the region the account lives in (`AccountHostAsync()` names its host). Your code is the same for every user.
 
 ```csharp
 var region = await fox.RegionForCountryAsync("TR"); // "TR"

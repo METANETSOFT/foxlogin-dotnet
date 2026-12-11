@@ -4,6 +4,14 @@
 
 Pre-release. Brings the JavaScript SDK's 0.10 contract to .NET.
 
+- Calls after sign-in go to the account's region: refresh, sign-out, profile, two-factor
+  setup, step-up, passkeys and SMS go to the host of the region the account lives in (the
+  user's `region`, else the token's `rgn`, else the `usr_<region>_` id), whichever host the
+  sign-in went to. Before, a stored session could keep the entry host (EU) for an account in
+  TR and those calls were refused (`401 invalid_token`; a refused refresh signed out), and
+  with a `baseUrl` override an account of the entry region was sent to the public host. A
+  `409 wrong_region` on such a call is followed once and its host remembered. New
+  `AccountHostAsync()`: that host, for your own calls with the access token.
 - Token verification picks the key by the token's `kid` and checks the key's own algorithm.
   Tokens may be signed with Ed25519 (`EdDSA`) or ML-DSA-44 (`ML-DSA-44`, FIPS 204; JWKS keys of
   type `AKP` as in RFC 9964), checked with `BouncyCastle.Cryptography` (new dependency). Tokens

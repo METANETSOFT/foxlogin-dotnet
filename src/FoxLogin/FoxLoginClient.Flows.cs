@@ -63,19 +63,12 @@ public sealed partial class FoxLoginClient
         }
     }
 
-    /// <summary>A call for the signed-in user, at their region. Throws <c>signed_out</c> (401) without a session.</summary>
+    /// <summary>A call for the signed-in user, at the region the account lives in (follows one <c>wrong_region</c> answer). Throws <c>signed_out</c> (401) without a session.</summary>
     private async Task<T?> AuthedAsync<T>(HttpMethod method, string path, object? body, CancellationToken cancellationToken)
     {
         var token = await GetTokenAsync(cancellationToken).ConfigureAwait(false)
             ?? throw new FoxLoginError(401, "signed_out", "Sign in first.");
-        var host = await SessionHostAsync(CurrentSession(), cancellationToken).ConfigureAwait(false);
-        return await JsonHttp.SendAsync<T>(
-            _httpClient,
-            method,
-            host + path,
-            new Dictionary<string, string> { ["X-Fox-Publishable-Key"] = _key, ["Authorization"] = "Bearer " + token },
-            body,
-            cancellationToken).ConfigureAwait(false);
+        return await AtAccountHostAsync<T>(method, path, body, token, cancellationToken).ConfigureAwait(false);
     }
 
     private string MfaHost(string mfaToken) => _mfaHosts.TryGetValue(mfaToken, out var h) ? h : BaseUrl;
