@@ -40,8 +40,9 @@ public sealed record UserInvitation
     [JsonPropertyName("name")]
     public string? Name { get; init; }
 
+    /// <summary>Each value is a string or a list of strings.</summary>
     [JsonPropertyName("labels")]
-    public Dictionary<string, string> Labels { get; init; } = new();
+    public Labels Labels { get; init; } = new();
 
     [JsonPropertyName("profile")]
     public Dictionary<string, JsonElement>? Profile { get; init; }

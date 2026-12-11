@@ -39,6 +39,17 @@ Pre-release. Brings the JavaScript SDK's 0.10 contract to .NET.
   (`CreateInvitationAsync`, `BulkInvitationsAsync`, `ListInvitationsAsync`, `GetInvitationAsync`,
   `RevokeInvitationAsync`, `ResendInvitationAsync`) and providers (`ListProvidersAsync`,
   `GetProviderAsync`, `UpdateProviderAsync`).
+- **Breaking: labels are a string or a list of strings.** New `LabelValue` (a `string`, a
+  `string[]` and a `List<string>` convert to it implicitly; read it with `Value`, `Values`,
+  `IsList`, `Contains`) and `Labels` (`Dictionary<string, LabelValue>`). `User.Labels`,
+  `InvitationInfo.Labels`, `UserInvitation.Labels` and `SessionClaims.Labels` were
+  `Dictionary<string, string>` and are now `Labels`. Before, a user, an invitation or a token
+  with a list-valued label (a label group with `selection: multiple`) threw `JsonException`.
+  Migration: `user.Labels["store"].Value` where the code read `user.Labels["store"]`
+  (`user.Labels["store"] == "kadikoy"` still compiles).
+- `CreateUserRequest.Labels`, `CreateInvitationRequest.Labels` and
+  `BulkInvitationsRequest.Labels` are `Labels?`. A `Dictionary<string, string>` converts
+  implicitly, so `Labels = new Dictionary<string, string> { ... }` still compiles.
 
 ## 0.9.0 — 2026-12-04
 

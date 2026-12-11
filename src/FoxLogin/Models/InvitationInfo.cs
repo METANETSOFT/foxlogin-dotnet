@@ -32,8 +32,9 @@ public sealed record InvitationInfo
     [JsonPropertyName("inviter_name")]
     public string? InviterName { get; init; }
 
+    /// <summary>Each value is a string or a list of strings.</summary>
     [JsonPropertyName("labels")]
-    public Dictionary<string, string> Labels { get; init; } = new();
+    public Labels Labels { get; init; } = new();
 
     [JsonPropertyName("redirect_url")]
     public string? RedirectUrl { get; init; }

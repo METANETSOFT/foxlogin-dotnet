@@ -25,7 +25,8 @@ public sealed record CreateUserRequest
     public required string Email { get; init; }
     public required string Country { get; init; }
     public string? Name { get; init; }
-    public Dictionary<string, string>? Labels { get; init; }
+    /// <summary>Each value is a string or a list of strings; a <c>Dictionary&lt;string, string&gt;</c> converts implicitly.</summary>
+    public Labels? Labels { get; init; }
     public string? Password { get; init; }
     public bool EmailVerified { get; init; }
 }
@@ -40,7 +41,8 @@ public sealed record CreateInvitationRequest
 
     public string? Name { get; init; }
     public IReadOnlyDictionary<string, object?>? Profile { get; init; }
-    public Dictionary<string, string>? Labels { get; init; }
+    /// <summary>Each value is a string or a list of strings; a <c>Dictionary&lt;string, string&gt;</c> converts implicitly.</summary>
+    public Labels? Labels { get; init; }
 
     /// <summary>One of the application's redirect URLs; the email links to it with the <c>fit_…</c> token.</summary>
     public string? RedirectUrl { get; init; }
@@ -56,7 +58,8 @@ public sealed record BulkInvitationsRequest
 {
     public required IReadOnlyList<string> Emails { get; init; }
     public required string Country { get; init; }
-    public Dictionary<string, string>? Labels { get; init; }
+    /// <summary>Each value is a string or a list of strings; a <c>Dictionary&lt;string, string&gt;</c> converts implicitly.</summary>
+    public Labels? Labels { get; init; }
     public string? RedirectUrl { get; init; }
     public int? ExpiresInDays { get; init; }
     public string? InviterName { get; init; }
@@ -162,7 +165,7 @@ public sealed class FoxLoginAdminClient
             email = input.Email,
             country = input.Country,
             name = input.Name,
-            labels = input.Labels ?? new Dictionary<string, string>(),
+            labels = input.Labels ?? new Labels(),
             password = input.Password,
             email_verified = input.EmailVerified,
         };
@@ -221,7 +224,7 @@ public sealed class FoxLoginAdminClient
             ?? throw EmptyResponse();
     }
 
-    private static void AddInvitationSettings(Dictionary<string, object?> body, Dictionary<string, string>? labels, string? redirectUrl, int? expiresInDays, string? inviterName)
+    private static void AddInvitationSettings(Dictionary<string, object?> body, Labels? labels, string? redirectUrl, int? expiresInDays, string? inviterName)
     {
         if (labels is not null) body["labels"] = labels;
         if (redirectUrl is not null) body["redirect_url"] = redirectUrl;
