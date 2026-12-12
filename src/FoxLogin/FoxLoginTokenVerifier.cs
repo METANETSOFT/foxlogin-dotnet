@@ -77,7 +77,7 @@ public static class FoxLoginTokenVerifier
             throw Invalid($"The application's tokens are signed with {options.Algorithm}; this token uses {alg}.");
         }
 
-        var key = await FindKeyAsync(kid, options, cancellationToken).ConfigureAwait(false);
+        var (key, issuer) = await FindKeyAsync(kid, options, cancellationToken).ConfigureAwait(false);
         if (key.Algorithm != alg)
         {
             throw Invalid("The token's algorithm is not the algorithm of its key.");
@@ -95,7 +95,7 @@ public static class FoxLoginTokenVerifier
 
         using var payloadDoc = ParseObject(parts[1], "payload");
         var payload = payloadDoc.RootElement;
-        CheckRegisteredClaims(payload);
+        CheckRegisteredClaims(payload, issuer);
 
         SessionClaims claims;
         try
@@ -191,10 +191,10 @@ public static class FoxLoginTokenVerifier
     }
 
     /// <summary><c>iss</c>, <c>exp</c> (60 s leeway), <c>nbf</c> and <c>sub</c>.</summary>
-    private static void CheckRegisteredClaims(JsonElement payload)
+    private static void CheckRegisteredClaims(JsonElement payload, string issuer)
     {
         var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-        if (!payload.TryGetProperty("iss", out var iss) || iss.ValueKind != JsonValueKind.String || iss.GetString() != Issuer)
+        if (!payload.TryGetProperty("iss", out var iss) || iss.ValueKind != JsonValueKind.String || iss.GetString() != issuer)
         {
             throw Invalid("Unexpected issuer.");
         }
@@ -254,34 +254,116 @@ public static class FoxLoginTokenVerifier
         return verifier.VerifySignature(signature);
     }
 
-    private static async Task<VerificationKey> FindKeyAsync(string kid, VerifyOptions options, CancellationToken cancellationToken)
+    /// <summary>The key with this id and the issuer to expect.</summary>
+    private static async Task<(VerificationKey Key, string Issuer)> FindKeyAsync(string kid, VerifyOptions options, CancellationToken cancellationToken)
     {
         if (options.Keys is not null || options.VerificationKeys is not null)
         {
+            var issuer = options.Issuer ?? Issuer;
             if (options.VerificationKeys is not null && options.VerificationKeys.TryGetValue(kid, out var injected))
             {
-                return injected;
+                return (injected, issuer);
             }
             if (options.Keys is not null && options.Keys.TryGetValue(kid, out var ed25519))
             {
-                return VerificationKey.Ed25519(ed25519.Export(KeyBlobFormat.RawPublicKey));
+                return (VerificationKey.Ed25519(ed25519.Export(KeyBlobFormat.RawPublicKey)), issuer);
             }
             throw Invalid("Unknown key id.");
         }
 
-        var jwksUrl = options.JwksUrl ?? DefaultJwksUrl;
-        Cache.TryGetValue(jwksUrl, out var cached);
-        if (cached is not null && DateTimeOffset.UtcNow - cached.FetchedAt < CacheTtl)
+        if (options.JwksUrl is not null)
         {
-            if (cached.Keys.TryGetValue(kid, out var known)) return known;
-            // An unknown kid fetches the key set again, but not more often than every 30 seconds:
-            // tokens with made-up key ids must not make us hammer the JWKS endpoint.
-            if (DateTimeOffset.UtcNow - cached.FetchedAt < UnknownKidCooldown) throw Invalid("Unknown key id.");
+            // An explicit key set: the discovery document is not read.
+            return (await FindInKeySetsAsync(kid, new[] { options.JwksUrl }, null, options.HttpClient, cancellationToken).ConfigureAwait(false),
+                options.Issuer ?? Issuer);
         }
 
-        var keys = await FetchKeysAsync(jwksUrl, options.HttpClient, cancellationToken).ConfigureAwait(false);
-        Cache[jwksUrl] = new CacheEntry(keys, DateTimeOffset.UtcNow);
-        return keys.TryGetValue(kid, out var key) ? key : throw Invalid("Unknown key id.");
+        var discovery = DiscoveryFor(options);
+        var doc = await discovery.CurrentAsync(cancellationToken).ConfigureAwait(false);
+        var builtInJwks = new[] { BaseOf(discovery.DocumentUrl) + "/.well-known/jwks.json" };
+        var key = await FindInKeySetsAsync(kid, doc?.JwksUris is { Count: > 0 } uris ? uris : builtInJwks,
+            // An unknown kid may belong to a region added since: read the document again first.
+            async () =>
+            {
+                var fresh = await discovery.RefreshAsync(respectCooldown: true, cancellationToken).ConfigureAwait(false);
+                doc = fresh ?? doc;
+                return fresh?.JwksUris is { Count: > 0 } u ? u : null;
+            },
+            options.HttpClient, cancellationToken).ConfigureAwait(false);
+        return (key, options.Issuer ?? doc?.Issuer ?? Issuer);
+    }
+
+    private static string BaseOf(string documentUrl) => documentUrl[..^DiscoveryDefaults.Path.Length];
+
+    private static readonly ConcurrentDictionary<string, Discovery> Discoveries = new();
+    private static readonly HttpClient SharedHttpClient = new();
+
+    /// <summary>One discovery cache per document URL, allowed hosts and HTTP client.</summary>
+    internal static Discovery DiscoveryFor(VerifyOptions options)
+    {
+        var url = DiscoveryDefaults.DocumentUrl(options.DiscoveryUrl ?? DiscoveryDefaults.ManagementApi);
+        var http = options.HttpClient ?? SharedHttpClient;
+        var allowed = options.AllowedHosts ?? Array.Empty<string>();
+        var cacheKey = url + "|" + string.Join(",", allowed) + "|" + System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(http);
+        return Discoveries.GetOrAdd(cacheKey, _ => new Discovery(url, http, new HostPolicy(allowed, new[] { options.DiscoveryUrl }), store: null, options.Clock));
+    }
+
+    /// <summary>
+    /// The key with this id from the key sets <paramref name="urls"/> (each cached for an hour).
+    /// An unknown id reads <paramref name="moreUrls"/> (the discovery document again) and fetches
+    /// the key sets once more, at most every 30 seconds. One key set that cannot be fetched does
+    /// not fail the verification while another answers; <c>jwks_fetch_failed</c> when none did.
+    /// </summary>
+    private static async Task<VerificationKey> FindInKeySetsAsync(string kid, IReadOnlyList<string> urls,
+        Func<Task<IReadOnlyList<string>?>>? moreUrls, HttpClient? httpClient, CancellationToken cancellationToken)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var needFetch = new List<string>();
+        var unknownKid = false;
+        foreach (var url in urls)
+        {
+            if (Cache.TryGetValue(url, out var cached) && now - cached.FetchedAt < CacheTtl)
+            {
+                if (cached.Keys.TryGetValue(kid, out var known)) return known;
+                // An unknown kid fetches the key set again, but not more often than every 30 seconds:
+                // tokens with made-up key ids must not make us hammer the JWKS endpoint.
+                if (now - cached.FetchedAt < UnknownKidCooldown) continue;
+                unknownKid = true;
+            }
+            needFetch.Add(url);
+        }
+
+        if (unknownKid && moreUrls is not null && await moreUrls().ConfigureAwait(false) is { } fresh)
+        {
+            foreach (var url in fresh.Where(u => !urls.Contains(u)))
+            {
+                if (Cache.TryGetValue(url, out var cached) && now - cached.FetchedAt < CacheTtl)
+                {
+                    if (cached.Keys.TryGetValue(kid, out var known)) return known;
+                    if (now - cached.FetchedAt < UnknownKidCooldown) continue;
+                }
+                needFetch.Add(url);
+            }
+        }
+
+        FoxLoginError? failure = null;
+        var answered = urls.Count(u => Cache.TryGetValue(u, out var c) && now - c.FetchedAt < CacheTtl);
+        foreach (var url in needFetch)
+        {
+            try
+            {
+                var keys = await FetchKeysAsync(url, httpClient, cancellationToken).ConfigureAwait(false);
+                Cache[url] = new CacheEntry(keys, DateTimeOffset.UtcNow);
+                answered++;
+                if (keys.TryGetValue(kid, out var key)) return key;
+            }
+            catch (FoxLoginError e) when (e.Code == "jwks_fetch_failed")
+            {
+                failure = e;
+            }
+        }
+        if (answered == 0 && failure is not null) throw failure;
+        throw Invalid("Unknown key id.");
     }
 
     private static async Task<IReadOnlyDictionary<string, VerificationKey>> FetchKeysAsync(string jwksUrl, HttpClient? httpClient, CancellationToken cancellationToken)
@@ -370,8 +452,12 @@ public static class FoxLoginTokenVerifier
         return result;
     }
 
-    /// <summary>Clears the in-memory JWKS cache. For tests.</summary>
-    public static void ClearCache() => Cache.Clear();
+    /// <summary>Clears the in-memory JWKS and discovery caches. For tests.</summary>
+    public static void ClearCache()
+    {
+        Cache.Clear();
+        Discoveries.Clear();
+    }
 
     /// <summary>Makes the cached key set of <paramref name="jwksUrl"/> older. For tests of the refetch cooldown.</summary>
     internal static void AgeCache(string jwksUrl, TimeSpan by)
