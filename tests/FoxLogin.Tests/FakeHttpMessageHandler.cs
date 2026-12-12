@@ -23,6 +23,13 @@ public sealed class FakeHttpMessageHandler : HttpMessageHandler
     private readonly Dictionary<string, Func<CapturedRequest, FakeResponse>> _routes = new();
     public List<CapturedRequest> Requests { get; } = new();
 
+    /// <summary>
+    /// Reads of the discovery document (<c>/.well-known/foxlogin-configuration</c>). Kept out of
+    /// <see cref="Requests"/> so tests that count or list the API calls see only those; a test
+    /// can still serve the document with <see cref="On(string, FakeResponse)"/>.
+    /// </summary>
+    public List<CapturedRequest> DiscoveryRequests { get; } = new();
+
     public FakeHttpMessageHandler On(string path, FakeResponse response) =>
         On(path, _ => response);
 
@@ -42,7 +49,8 @@ public sealed class FakeHttpMessageHandler : HttpMessageHandler
         }
 
         var captured = new CapturedRequest(request.Method.Method, request.RequestUri!, headers, body);
-        Requests.Add(captured);
+        if (request.RequestUri!.AbsolutePath == "/.well-known/foxlogin-configuration") DiscoveryRequests.Add(captured);
+        else Requests.Add(captured);
 
         // A route is a path ("/v1/client/sign_in") or, to tell regions apart, a full URL
         // without the query ("https://tr.auth.foxlogin.app/v1/client/sign_in"), which wins.
