@@ -101,6 +101,7 @@ public sealed class FoxLoginAdminClient
     private readonly string _base;
     private readonly string _key;
     private readonly HttpClient _httpClient;
+    private readonly Discovery _discovery;
 
     /// <exception cref="FoxLoginError">
     /// Code <c>invalid_api_key</c> when the key starts with neither <c>sk_</c> nor <c>fk_</c>.
@@ -119,18 +120,57 @@ public sealed class FoxLoginAdminClient
         }
 
         _key = key;
-        _base = (options.BaseUrl ?? FoxLoginTokenVerifier.Issuer).TrimEnd('/');
+        _base = (options.BaseUrl ?? DiscoveryDefaults.ManagementApi).TrimEnd('/');
         _httpClient = options.HttpClient ?? new HttpClient();
+        var policy = new HostPolicy(options.AllowedHosts, new[] { options.BaseUrl, options.DiscoveryUrl });
+        _discovery = new Discovery(DiscoveryDefaults.DocumentUrl(options.DiscoveryUrl ?? _base), _httpClient, policy, store: null, options.Clock);
     }
 
-    private Task<T?> CallAsync<T>(HttpMethod method, string path, object? body, CancellationToken cancellationToken) =>
-        JsonHttp.SendAsync<T>(
+    /// <summary>
+    /// The Management API host calls go to: the <c>management_api</c> of the discovery document,
+    /// else <see cref="FoxLoginAdminClientOptions.BaseUrl"/> (<c>https://api.foxlogin.app</c>).
+    /// </summary>
+    public async Task<string> ManagementHostAsync(CancellationToken cancellationToken = default) =>
+        (await _discovery.CurrentAsync(cancellationToken).ConfigureAwait(false))?.ManagementApi ?? _base;
+
+    /// <summary>Reads the discovery document now (the client otherwise reads it on first use and caches it). Null when it could not be read.</summary>
+    public Task<DiscoveryDocument?> RefreshDiscoveryAsync(CancellationToken cancellationToken = default) =>
+        _discovery.RefreshAsync(respectCooldown: false, cancellationToken);
+
+    internal Discovery Discovery => _discovery;
+
+    /// <summary>
+    /// Sends any Management API operation of the discovery document by its <c>operationId</c>
+    /// (<c>users.sessions.revoke_all</c>, <c>webhooks.list</c>, …), with the same key, error type
+    /// and host as the typed methods: operations newer than this package work without an update.
+    /// <paramref name="pathParams"/> fill the <c>{name}</c> placeholders of the path (encoded);
+    /// <paramref name="query"/> is appended. Returns the JSON answer, or null for an empty one.
+    /// Throws <c>unknown_operation</c> for a name neither the document nor this SDK knows, and
+    /// <c>operation_not_callable</c> for an operation of another kind of server.
+    /// </summary>
+    public async Task<JsonElement?> RequestAsync(string operationId, IReadOnlyDictionary<string, string>? pathParams = null,
+        IReadOnlyDictionary<string, string>? query = null, object? body = null, CancellationToken cancellationToken = default)
+    {
+        var element = await CallAsync<JsonElement>(operationId, pathParams, query, body, cancellationToken).ConfigureAwait(false);
+        return element.ValueKind == JsonValueKind.Undefined ? null : element;
+    }
+
+    private static Dictionary<string, string> P(params (string Key, string Value)[] values) => values.ToDictionary(v => v.Key, v => v.Value);
+
+    private async Task<T?> CallAsync<T>(string operationId, IReadOnlyDictionary<string, string>? pathParams, IReadOnlyDictionary<string, string>? query, object? body, CancellationToken cancellationToken)
+    {
+        var doc = await _discovery.CurrentAsync(cancellationToken).ConfigureAwait(false);
+        var op = Operations.Find(doc, Operations.Management, operationId) ?? throw Operations.Unknown(operationId);
+        if (op.Server != "management") throw Operations.NotCallable(operationId, op.Server);
+        var host = doc?.ManagementApi ?? _base;
+        return await JsonHttp.SendAsync<T>(
             _httpClient,
-            method,
-            _base + "/v1" + path,
+            Operations.Method(op),
+            host + Operations.Fill(operationId, op.Path, pathParams, query),
             new Dictionary<string, string> { ["Authorization"] = "Bearer " + _key },
             body,
-            cancellationToken);
+            cancellationToken).ConfigureAwait(false);
+    }
 
     public async Task<Application> CreateApplicationAsync(CreateApplicationRequest input, CancellationToken cancellationToken = default)
     {
@@ -142,19 +182,19 @@ public sealed class FoxLoginAdminClient
             user_countries = input.UserCountries ?? new List<string>(),
             country_restriction = input.CountryRestriction,
         };
-        return await CallAsync<Application>(HttpMethod.Post, "/applications", body, cancellationToken).ConfigureAwait(false)
+        return await CallAsync<Application>("applications.create", null, null, body, cancellationToken).ConfigureAwait(false)
             ?? throw new FoxLoginError(0, "empty_response", "The server returned an empty response.");
     }
 
     public async Task<IReadOnlyList<Application>> ListApplicationsAsync(CancellationToken cancellationToken = default)
     {
-        var result = await CallAsync<ApplicationList>(HttpMethod.Get, "/applications", null, cancellationToken).ConfigureAwait(false);
+        var result = await CallAsync<ApplicationList>("applications.list", null, null, null, cancellationToken).ConfigureAwait(false);
         return result?.Data ?? new List<Application>();
     }
 
     public async Task<Application> GetApplicationAsync(string appId, CancellationToken cancellationToken = default)
     {
-        return await CallAsync<Application>(HttpMethod.Get, $"/applications/{Uri.EscapeDataString(appId)}", null, cancellationToken).ConfigureAwait(false)
+        return await CallAsync<Application>("applications.get", P(("app_id", appId)), null, null, cancellationToken).ConfigureAwait(false)
             ?? throw new FoxLoginError(0, "empty_response", "The server returned an empty response.");
     }
 
@@ -169,18 +209,15 @@ public sealed class FoxLoginAdminClient
             password = input.Password,
             email_verified = input.EmailVerified,
         };
-        return await CallAsync<User>(HttpMethod.Post, $"/applications/{Uri.EscapeDataString(appId)}/users", body, cancellationToken).ConfigureAwait(false)
+        return await CallAsync<User>("users.create", P(("app_id", appId)), null, body, cancellationToken).ConfigureAwait(false)
             ?? throw new FoxLoginError(0, "empty_response", "The server returned an empty response.");
     }
 
     public async Task<User> GetUserAsync(string appId, string userId, CancellationToken cancellationToken = default)
     {
-        var path = $"/applications/{Uri.EscapeDataString(appId)}/users/{Uri.EscapeDataString(userId)}";
-        return await CallAsync<User>(HttpMethod.Get, path, null, cancellationToken).ConfigureAwait(false)
+        return await CallAsync<User>("users.get", P(("app_id", appId), ("user_id", userId)), null, null, cancellationToken).ConfigureAwait(false)
             ?? throw new FoxLoginError(0, "empty_response", "The server returned an empty response.");
     }
-
-    private static string App(string appId, string rest = "") => $"/applications/{Uri.EscapeDataString(appId)}{rest}";
 
     private static FoxLoginError EmptyResponse() => new(0, "empty_response", "The server returned an empty response.");
 
@@ -190,19 +227,19 @@ public sealed class FoxLoginAdminClient
     /// is true when a region could not be asked.
     /// </summary>
     public async Task<UserBatch> BatchUsersAsync(string appId, IEnumerable<string> ids, CancellationToken cancellationToken = default) =>
-        await CallAsync<UserBatch>(HttpMethod.Post, App(appId, "/users/batch"), new { ids = ids.ToList() }, cancellationToken).ConfigureAwait(false)
+        await CallAsync<UserBatch>("users.batch", P(("app_id", appId)), null, new { ids = ids.ToList() }, cancellationToken).ConfigureAwait(false)
         ?? throw EmptyResponse();
 
     /// <summary>The passkeys of a user.</summary>
     public async Task<IReadOnlyList<Passkey>> ListUserPasskeysAsync(string appId, string userId, CancellationToken cancellationToken = default)
     {
-        var list = await CallAsync<PasskeyList>(HttpMethod.Get, App(appId, $"/users/{Uri.EscapeDataString(userId)}/passkeys"), null, cancellationToken).ConfigureAwait(false);
+        var list = await CallAsync<PasskeyList>("users.passkeys.list", P(("app_id", appId), ("user_id", userId)), null, null, cancellationToken).ConfigureAwait(false);
         return list?.Data ?? new List<Passkey>();
     }
 
     /// <summary>Removes a passkey of a user.</summary>
     public async Task DeleteUserPasskeyAsync(string appId, string userId, string passkeyId, CancellationToken cancellationToken = default) =>
-        await CallAsync<JsonElement>(HttpMethod.Delete, App(appId, $"/users/{Uri.EscapeDataString(userId)}/passkeys/{Uri.EscapeDataString(passkeyId)}"), null, cancellationToken).ConfigureAwait(false);
+        await CallAsync<JsonElement>("users.passkeys.delete", P(("app_id", appId), ("user_id", userId), ("passkey_id", passkeyId)), null, null, cancellationToken).ConfigureAwait(false);
 
     /// <summary>Invites one person; Fox Login emails the link.</summary>
     public async Task<UserInvitation> CreateInvitationAsync(string appId, CreateInvitationRequest input, CancellationToken cancellationToken = default)
@@ -211,7 +248,7 @@ public sealed class FoxLoginAdminClient
         if (input.Name is not null) body["name"] = input.Name;
         if (input.Profile is not null) body["profile"] = input.Profile;
         AddInvitationSettings(body, input.Labels, input.RedirectUrl, input.ExpiresInDays, input.InviterName);
-        return await CallAsync<UserInvitation>(HttpMethod.Post, App(appId, "/invitations"), body, cancellationToken).ConfigureAwait(false)
+        return await CallAsync<UserInvitation>("invitations.create", P(("app_id", appId)), null, body, cancellationToken).ConfigureAwait(false)
             ?? throw EmptyResponse();
     }
 
@@ -220,7 +257,7 @@ public sealed class FoxLoginAdminClient
     {
         var body = new Dictionary<string, object?> { ["emails"] = input.Emails, ["country"] = input.Country };
         AddInvitationSettings(body, input.Labels, input.RedirectUrl, input.ExpiresInDays, input.InviterName);
-        return await CallAsync<BulkInvitationsResult>(HttpMethod.Post, App(appId, "/invitations/bulk"), body, cancellationToken).ConfigureAwait(false)
+        return await CallAsync<BulkInvitationsResult>("invitations.create_bulk", P(("app_id", appId)), null, body, cancellationToken).ConfigureAwait(false)
             ?? throw EmptyResponse();
     }
 
@@ -240,41 +277,40 @@ public sealed class FoxLoginAdminClient
     public async Task<InvitationList> ListInvitationsAsync(string appId, string? status = null, string? email = null, int? limit = null, string? cursor = null,
         CancellationToken cancellationToken = default)
     {
-        var query = new List<string>();
-        if (status is not null) query.Add("status=" + Uri.EscapeDataString(status));
-        if (email is not null) query.Add("email=" + Uri.EscapeDataString(email));
-        if (limit is not null) query.Add("limit=" + limit.Value.ToString(CultureInfo.InvariantCulture));
-        if (cursor is not null) query.Add("cursor=" + Uri.EscapeDataString(cursor));
-        var path = App(appId, "/invitations") + (query.Count == 0 ? "" : "?" + string.Join("&", query));
-        return await CallAsync<InvitationList>(HttpMethod.Get, path, null, cancellationToken).ConfigureAwait(false)
+        var query = new Dictionary<string, string>();
+        if (status is not null) query["status"] = status;
+        if (email is not null) query["email"] = email;
+        if (limit is not null) query["limit"] = limit.Value.ToString(CultureInfo.InvariantCulture);
+        if (cursor is not null) query["cursor"] = cursor;
+        return await CallAsync<InvitationList>("invitations.list", P(("app_id", appId)), query, null, cancellationToken).ConfigureAwait(false)
             ?? throw EmptyResponse();
     }
 
     /// <summary>Fetches one invitation.</summary>
     public async Task<UserInvitation> GetInvitationAsync(string appId, string invitationId, CancellationToken cancellationToken = default) =>
-        await CallAsync<UserInvitation>(HttpMethod.Get, App(appId, $"/invitations/{Uri.EscapeDataString(invitationId)}"), null, cancellationToken).ConfigureAwait(false)
+        await CallAsync<UserInvitation>("invitations.get", P(("app_id", appId), ("invitation_id", invitationId)), null, null, cancellationToken).ConfigureAwait(false)
         ?? throw EmptyResponse();
 
     /// <summary>Revokes a pending invitation: its link stops working.</summary>
     public async Task<UserInvitation> RevokeInvitationAsync(string appId, string invitationId, CancellationToken cancellationToken = default) =>
-        await CallAsync<UserInvitation>(HttpMethod.Post, App(appId, $"/invitations/{Uri.EscapeDataString(invitationId)}/revoke"), null, cancellationToken).ConfigureAwait(false)
+        await CallAsync<UserInvitation>("invitations.revoke", P(("app_id", appId), ("invitation_id", invitationId)), null, null, cancellationToken).ConfigureAwait(false)
         ?? throw EmptyResponse();
 
     /// <summary>Sends the invitation email again.</summary>
     public async Task<UserInvitation> ResendInvitationAsync(string appId, string invitationId, CancellationToken cancellationToken = default) =>
-        await CallAsync<UserInvitation>(HttpMethod.Post, App(appId, $"/invitations/{Uri.EscapeDataString(invitationId)}/resend"), null, cancellationToken).ConfigureAwait(false)
+        await CallAsync<UserInvitation>("invitations.resend", P(("app_id", appId), ("invitation_id", invitationId)), null, null, cancellationToken).ConfigureAwait(false)
         ?? throw EmptyResponse();
 
     /// <summary>The social login providers of an application and their state.</summary>
     public async Task<IReadOnlyList<SocialProvider>> ListProvidersAsync(string appId, CancellationToken cancellationToken = default)
     {
-        var list = await CallAsync<SocialProviderList>(HttpMethod.Get, App(appId, "/providers"), null, cancellationToken).ConfigureAwait(false);
+        var list = await CallAsync<SocialProviderList>("applications.providers.list", P(("app_id", appId)), null, null, cancellationToken).ConfigureAwait(false);
         return list?.Data ?? new List<SocialProvider>();
     }
 
     /// <summary>One provider: <c>google</c>, <c>microsoft</c>, <c>github</c> or <c>apple</c>.</summary>
     public async Task<SocialProvider> GetProviderAsync(string appId, string provider, CancellationToken cancellationToken = default) =>
-        await CallAsync<SocialProvider>(HttpMethod.Get, App(appId, $"/providers/{Uri.EscapeDataString(provider)}"), null, cancellationToken).ConfigureAwait(false)
+        await CallAsync<SocialProvider>("applications.providers.get", P(("app_id", appId), ("provider", provider)), null, null, cancellationToken).ConfigureAwait(false)
         ?? throw EmptyResponse();
 
     /// <summary>
@@ -297,7 +333,7 @@ public sealed class FoxLoginAdminClient
             if (c.PrivateKey is not null) credentials["private_key"] = c.PrivateKey;
             body["credentials"] = credentials;
         }
-        return await CallAsync<SocialProvider>(HttpMethod.Put, App(appId, $"/providers/{Uri.EscapeDataString(provider)}"), body, cancellationToken).ConfigureAwait(false)
+        return await CallAsync<SocialProvider>("applications.providers.set", P(("app_id", appId), ("provider", provider)), null, body, cancellationToken).ConfigureAwait(false)
             ?? throw EmptyResponse();
     }
 }
