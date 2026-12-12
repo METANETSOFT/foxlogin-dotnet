@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Net.Http;
 using NSec.Cryptography;
@@ -6,8 +7,33 @@ namespace FoxLogin;
 
 public sealed class VerifyOptions
 {
-    /// <summary>Default <c>https://api.foxlogin.app/.well-known/jwks.json</c>.</summary>
+    /// <summary>
+    /// One key set to verify with, instead of the <c>jwks_uris</c> of the discovery document. Set,
+    /// the discovery document is not read: the issuer is then <see cref="Issuer"/> or
+    /// <c>https://api.foxlogin.app</c>.
+    /// </summary>
     public string? JwksUrl { get; init; }
+
+    /// <summary>The expected <c>iss</c>. Default: the <c>issuer</c> of the discovery document, else <c>https://api.foxlogin.app</c>.</summary>
+    public string? Issuer { get; init; }
+
+    /// <summary>
+    /// Where the discovery document is read (<c>/.well-known/foxlogin-configuration</c>): a full
+    /// URL, or a base host the path is added to. Default: <c>https://api.foxlogin.app</c>. Its host is trusted
+    /// for the host check.
+    /// </summary>
+    public string? DiscoveryUrl { get; init; }
+
+    /// <summary>
+    /// Hosts a discovery document may name besides <c>foxlogin.app</c> (self-hosting, tests): a host
+    /// (<c>auth.example.com</c>, https, names under it too) or an origin (<c>http://localhost</c>).
+    /// Plain http is accepted only for <c>localhost</c> and <c>127.0.0.1</c>. A document naming any
+    /// other host is not used.
+    /// </summary>
+    public IReadOnlyList<string>? AllowedHosts { get; init; }
+
+    /// <summary>The clock of the discovery cache (tests).</summary>
+    internal Func<DateTimeOffset>? Clock { get; init; }
 
     /// <summary>Reject tokens of other applications.</summary>
     public string? ApplicationId { get; init; }
