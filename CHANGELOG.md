@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.11.0-beta.1 — 2026-12-12
+
+Pre-release. SDK contract 0.11: hosts and paths come from the discovery document.
+
+- The client, the management client and the token verifier read
+  `GET /.well-known/foxlogin-configuration` (cached for `max-age`, revalidated with `ETag`,
+  kept in the client's `SessionStore`) and take region hosts, operation paths, the management
+  API, the key sets (`jwks_uris`) and the issuer from it. A region or a path added on the
+  server is followed without a new release. If the document cannot be read, the last good
+  copy is used, else the hosts and paths built into this release (the 0.10 behaviour).
+- A document naming a host outside `foxlogin.app` is ignored unless the host is in the new
+  `AllowedHosts` option or is the origin of an option you set (`BaseUrl`, `DiscoveryUrl`,
+  `RegionHosts`); `http://` only for `localhost` / `127.0.0.1`.
+- New `DiscoveryUrl` and `AllowedHosts` options on `FoxLoginClientOptions`,
+  `FoxLoginAdminClientOptions` and `VerifyOptions`; new `VerifyOptions.Issuer`. An explicit
+  `VerifyOptions.JwksUrl` turns discovery off for the verifier.
+- New `RequestAsync(operationId, pathParams, query, body)` on the client (region operations)
+  and the management client (management operations), `OperationUrlAsync` for pages, and
+  `RefreshDiscoveryAsync()`. Errors: `unknown_operation`, `operation_not_callable`.
+- The management client's `BaseUrl` is now the fallback: the document's `management_api` wins.
+- A region the document marks other than `active` takes no new sign-ups; they go to the entry
+  host.
+
 ## 0.10.0-beta.1 — 2026-12-10
 
 Pre-release. Brings the JavaScript SDK's 0.10 contract to .NET.

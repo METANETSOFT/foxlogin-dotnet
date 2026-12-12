@@ -431,6 +431,63 @@ app.UseWhen(
     branch => branch.UseMiddleware<FoxLoginAuthMiddleware>());
 ```
 
+## Hosts and paths (discovery)
+
+The SDK does not keep the server's hosts and paths to itself. It reads them from the discovery
+document, `GET https://api.foxlogin.app/.well-known/foxlogin-configuration`, so a region added
+later or a path the server moves is followed without a new SDK release.
+
+- The document is cached for its `Cache-Control: max-age` (300 seconds when absent). An expired
+  copy is still used while it is read again in the background with its `ETag`
+  (`If-None-Match`; a `304` keeps the copy). The client also keeps the copy in its
+  `SessionStore`, so it survives a restart.
+- If the document cannot be read, the last good copy is used; with none, the hosts and paths
+  built into this release. A failed read is not tried again for 30 seconds.
+- A document is used only if every host it names is `https://` under `foxlogin.app`, a host in
+  `AllowedHosts`, or the origin of an option you set yourself (`BaseUrl`, `DiscoveryUrl`,
+  `RegionHosts`). `http://` is accepted only for `localhost` / `127.0.0.1`, and only when you
+  name such a host yourself. A document that fails this check is ignored and the previous copy
+  kept.
+
+| Option | Where | What it does |
+|---|---|---|
+| `DiscoveryUrl` | client, admin, `VerifyOptions` | Document to read: a full URL, or a base the path is added to. Default: `BaseUrl` (admin, client) or `https://api.foxlogin.app`. |
+| `AllowedHosts` | client, admin, `VerifyOptions` | Extra hosts (`login.example.com`, also its subdomains) a document may name, for a deployment on your own domain. |
+| `BaseUrl` | client | Entry host. Set it and the client starts there (and reads the document there). |
+| `BaseUrl` | admin | Management API used when no document is available; the document's `management_api` wins. |
+| `RegionHosts` | client | Per-region hosts; they win over the document. |
+| `JwksUrl` | `VerifyOptions` | One key set. Set, the document is not read. |
+| `Issuer` | `VerifyOptions` | Expected `iss`. Default: the document's `issuer`, else `https://api.foxlogin.app`. |
+
+A region whose `status` is not `active` takes no new sign-ups: those go to the entry host,
+which places the account. Calls for existing accounts still go to their region.
+
+### Operations this SDK has no method for
+
+Every operation of the document has an id (`client.profile.get`, `users.list`, ...). Call one
+by id; the path and host come from the document:
+
+```csharp
+// Client: region operations. Signed in: the account's host, with the access token.
+JsonElement? sessions = await fox.RequestAsync("client.sessions.list");
+
+// Admin: management operations, with the secret key.
+JsonElement? hooks = await admin.RequestAsync("webhooks.list",
+    new Dictionary<string, string> { ["app_id"] = "app_123" });
+
+// Pages (hosted, callback): a URL to open instead of a call.
+string url = await fox.OperationUrlAsync("hosted.sign_in");
+```
+
+An id the document does not have throws `unknown_operation`; an operation of another kind
+(a page from `RequestAsync`, a management call from the client) throws
+`operation_not_callable`; a missing `{placeholder}` throws `invalid_request`.
+`RefreshDiscoveryAsync()` reads the document now.
+
+The token verifier reads the same document: it checks keys from every set in `jwks_uris`
+(a set that does not answer is skipped while another does) and reads the document again,
+at most every 30 seconds, when a token's `kid` is in none of them.
+
 ## Errors
 
 Every failed call throws `FoxLogin.FoxLoginError` with `Status`, `Code`, `Message`, `Retryable`,
@@ -442,7 +499,8 @@ Every failed call throws `FoxLogin.FoxLoginError` with `Status`, `Code`, `Messag
 Inject an `HttpClient` built on a fake `HttpMessageHandler` via the `HttpClient` option on
 `FoxLoginClientOptions` / `FoxLoginAdminClientOptions` — see
 `tests/FoxLogin.Tests/FakeHttpMessageHandler.cs` in this repository for the helper used by the
-SDK's own test suite. `FoxLoginTokenVerifier.VerifyTokenAsync` takes an injectable key set via
+SDK's own test suite (it records reads of the discovery document in `DiscoveryRequests`, apart
+from `Requests`; with no route for it the SDK uses its built-in hosts and paths). `FoxLoginTokenVerifier.VerifyTokenAsync` takes an injectable key set via
 `VerifyOptions.Keys` (Ed25519) or `VerifyOptions.VerificationKeys` (both types, for example from
 `FoxLoginTokenVerifier.ParseJwksKeys(jwksJson)`) so tests can verify against locally generated
 keys.
@@ -456,7 +514,8 @@ dotnet test
 ## SDK contract
 
 This SDK implements the client parts of [Fox Login's cross-SDK contract](SDK-SPEC.md) at
-version 0.10.
+version 0.11 (0.10 plus discovery: hosts, paths and key sets from
+`/.well-known/foxlogin-configuration`).
 
 ## License
 
