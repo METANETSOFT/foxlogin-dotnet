@@ -33,13 +33,13 @@ public sealed partial class FoxLoginClient
         }
     }
 
-    /// <summary>The host of the region a token names (<c>prt_tr_…</c>, <c>fit_eu_…</c>), or the entry host.</summary>
-    private async Task<string> HostOfTokenAsync(string token, string prefix, CancellationToken cancellationToken)
+    /// <summary>The host of the region a token names (<c>prt_tr_…</c>, <c>fit_eu_…</c>), or null (the entry host).</summary>
+    private async Task<string?> HostOfTokenAsync(string token, string prefix, CancellationToken cancellationToken)
     {
         var match = TokenRegionPattern.Match(token ?? "");
         return match.Success && match.Groups[1].Value == prefix
             ? await HostOfAsync(match.Groups[2].Value, cancellationToken).ConfigureAwait(false)
-            : BaseUrl;
+            : null;
     }
 
     /// <summary>The host to retry at for a 409 <c>wrong_region</c> answer, or null.</summary>
@@ -51,27 +51,30 @@ public sealed partial class FoxLoginClient
     }
 
     /// <summary>Posts, following one <c>wrong_region</c> answer. Returns the answer and the host that gave it.</summary>
-    private async Task<(T? Result, string Host)> PostFollowingRegionAsync<T>(string host, string path, object body, CancellationToken cancellationToken)
+    private async Task<(T? Result, string Host)> PostFollowingRegionAsync<T>(string? host, string operationId, object body, CancellationToken cancellationToken)
     {
+        await _discovery.CurrentAsync(cancellationToken).ConfigureAwait(false);
+        host ??= EntryHost();
         try
         {
-            return (await PostAsync<T>(path, body, cancellationToken, host).ConfigureAwait(false), host);
+            return (await CallAsync<T>(operationId, body, cancellationToken, host).ConfigureAwait(false), host);
         }
         catch (FoxLoginError e) when (WrongRegionHost(e) is { } next)
         {
-            return (await PostAsync<T>(path, body, cancellationToken, next).ConfigureAwait(false), next);
+            return (await CallAsync<T>(operationId, body, cancellationToken, next).ConfigureAwait(false), next);
         }
     }
 
     /// <summary>A call for the signed-in user, at the region the account lives in (follows one <c>wrong_region</c> answer). Throws <c>signed_out</c> (401) without a session.</summary>
-    private async Task<T?> AuthedAsync<T>(HttpMethod method, string path, object? body, CancellationToken cancellationToken)
+    private async Task<T?> AuthedAsync<T>(string operationId, IReadOnlyDictionary<string, string>? pathParams, object? body, CancellationToken cancellationToken)
     {
         var token = await GetTokenAsync(cancellationToken).ConfigureAwait(false)
             ?? throw new FoxLoginError(401, "signed_out", "Sign in first.");
-        return await AtAccountHostAsync<T>(method, path, body, token, cancellationToken).ConfigureAwait(false);
+        return await AtAccountHostAsync<T>(operationId, pathParams, body, token, cancellationToken).ConfigureAwait(false);
     }
 
-    private string MfaHost(string mfaToken) => _mfaHosts.TryGetValue(mfaToken, out var h) ? h : BaseUrl;
+    /// <summary>The host that issued an MFA token, else the entry host.</summary>
+    private string MfaHost(string mfaToken) => _mfaHosts.TryGetValue(mfaToken, out var h) ? h : EntryHost();
 
     private static string BuildUrl(string baseUrl, IEnumerable<(string Key, string Value)> query) =>
         baseUrl + "?" + string.Join("&", query.Select(kv => Uri.EscapeDataString(kv.Key) + "=" + Uri.EscapeDataString(kv.Value)));
@@ -91,7 +94,7 @@ public sealed partial class FoxLoginClient
             throw new FoxLoginError(0, "invalid_email", "Enter a valid email address.", details: new Dictionary<string, object?> { ["field"] = "email" });
         }
         var first = await HostOfAsync(await RegionForCountryAsync(country, cancellationToken).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
-        var (_, host) = await PostFollowingRegionAsync<JsonElement>(first, "/v1/client/sign_up/start", new { email, country }, cancellationToken).ConfigureAwait(false);
+        var (_, host) = await PostFollowingRegionAsync<JsonElement>(first, "client.sign_up.start", new { email, country }, cancellationToken).ConfigureAwait(false);
         _emailHosts[EmailKey(email)] = host;
         return new StatusResult { Status = "verification_sent" };
     }
@@ -100,7 +103,7 @@ public sealed partial class FoxLoginClient
     public async Task<StatusResult> CheckSignUpCodeAsync(string email, string code, CancellationToken cancellationToken = default)
     {
         var host = await HostForEmailAsync(email, cancellationToken).ConfigureAwait(false);
-        return await PostAsync<StatusResult>("/v1/client/sign_up/code", new { email, code }, cancellationToken, host).ConfigureAwait(false)
+        return await CallAsync<StatusResult>("client.sign_up.code", new { email, code }, cancellationToken, host).ConfigureAwait(false)
             ?? throw EmptyResponse();
     }
 
@@ -117,7 +120,7 @@ public sealed partial class FoxLoginClient
         var body = new Dictionary<string, object?> { ["email"] = email, ["code"] = code, ["password"] = password };
         if (name is not null) body["name"] = name;
         if (profile is not null) body["profile"] = profile;
-        return await CompleteSignInAsync("/v1/client/sign_up/complete", body, cancellationToken, host).ConfigureAwait(false);
+        return await CompleteSignInAsync("client.sign_up.complete", body, cancellationToken, host).ConfigureAwait(false);
     }
 
     // ---- password reset by link ----
@@ -126,7 +129,7 @@ public sealed partial class FoxLoginClient
     public async Task<StatusResult> CheckPasswordResetLinkAsync(string token, CancellationToken cancellationToken = default)
     {
         var host = await HostOfTokenAsync(token, "prt", cancellationToken).ConfigureAwait(false);
-        return await PostAsync<StatusResult>("/v1/client/password_reset/link/check", new { token }, cancellationToken, host).ConfigureAwait(false)
+        return await CallAsync<StatusResult>("client.password_reset.link.check", new { token }, cancellationToken, host).ConfigureAwait(false)
             ?? throw EmptyResponse();
     }
 
@@ -134,7 +137,7 @@ public sealed partial class FoxLoginClient
     public async Task<SignInResult> ConfirmPasswordResetLinkAsync(string token, string password, CancellationToken cancellationToken = default)
     {
         var host = await HostOfTokenAsync(token, "prt", cancellationToken).ConfigureAwait(false);
-        return await CompleteSignInAsync("/v1/client/password_reset/link/confirm", new { token, password }, cancellationToken, host).ConfigureAwait(false);
+        return await CompleteSignInAsync("client.password_reset.link.confirm", new { token, password }, cancellationToken, host).ConfigureAwait(false);
     }
 
     // ---- step-up ----
@@ -154,7 +157,7 @@ public sealed partial class FoxLoginClient
             throw new FoxLoginError(0, "invalid_field", "Give the password or a code, not both.", details: new Dictionary<string, object?> { ["field"] = password is null ? "password" : "code" });
         }
         object body = string.IsNullOrEmpty(password) ? new { code } : new { password };
-        var r = await AuthedAsync<JsonElement>(HttpMethod.Post, "/v1/client/step_up", body, cancellationToken).ConfigureAwait(false);
+        var r = await AuthedAsync<JsonElement>("client.step_up", null, body, cancellationToken).ConfigureAwait(false);
         if (r.ValueKind != JsonValueKind.Object) throw EmptyResponse();
         var accessToken = r.TryGetProperty("access_token", out var at) && at.ValueKind == JsonValueKind.String ? at.GetString() : null;
         if (!string.IsNullOrEmpty(accessToken))
@@ -193,7 +196,7 @@ public sealed partial class FoxLoginClient
     public async Task<InvitationInfo> LookupInvitationAsync(string token, CancellationToken cancellationToken = default)
     {
         var host = await HostOfTokenAsync(token, "fit", cancellationToken).ConfigureAwait(false);
-        var (info, _) = await PostFollowingRegionAsync<InvitationInfo>(host, "/v1/client/invitations/lookup", new { token }, cancellationToken).ConfigureAwait(false);
+        var (info, _) = await PostFollowingRegionAsync<InvitationInfo>(host, "client.invitations.lookup", new { token }, cancellationToken).ConfigureAwait(false);
         return info ?? throw EmptyResponse();
     }
 
@@ -212,11 +215,11 @@ public sealed partial class FoxLoginClient
         var host = await HostOfTokenAsync(token, "fit", cancellationToken).ConfigureAwait(false);
         try
         {
-            return await CompleteSignInAsync("/v1/client/invitations/accept", body, cancellationToken, host).ConfigureAwait(false);
+            return await CompleteSignInAsync("client.invitations.accept", body, cancellationToken, host).ConfigureAwait(false);
         }
         catch (FoxLoginError e) when (WrongRegionHost(e) is { } next)
         {
-            return await CompleteSignInAsync("/v1/client/invitations/accept", body, cancellationToken, next).ConfigureAwait(false);
+            return await CompleteSignInAsync("client.invitations.accept", body, cancellationToken, next).ConfigureAwait(false);
         }
     }
 
@@ -239,7 +242,7 @@ public sealed partial class FoxLoginClient
         var query = new List<(string, string)> { ("publishable_key", _key), ("redirect_uri", redirectUri) };
         if (!string.IsNullOrEmpty(state)) query.Add(("state", state));
         if (!string.IsNullOrEmpty(country)) query.Add(("country", country));
-        return BuildUrl($"{BaseUrl}/v1/oauth/{provider}/start", query);
+        return BuildUrl(EntryHost() + PathNow("oauth.start", new Dictionary<string, string> { ["provider"] = provider }), query);
     }
 
     /// <summary>
@@ -251,7 +254,7 @@ public sealed partial class FoxLoginClient
     public async Task<StatusResult> SendMagicLinkAsync(string email, string redirectUri, CancellationToken cancellationToken = default)
     {
         var host = await HostForEmailAsync(email, cancellationToken).ConfigureAwait(false);
-        return await PostAsync<StatusResult>("/v1/client/sign_in/magic_link", new { email, redirect_uri = redirectUri }, cancellationToken, host).ConfigureAwait(false)
+        return await CallAsync<StatusResult>("client.sign_in.magic_link", new { email, redirect_uri = redirectUri }, cancellationToken, host).ConfigureAwait(false)
             ?? new StatusResult { Status = "link_sent" };
     }
 
@@ -262,8 +265,8 @@ public sealed partial class FoxLoginClient
     /// </summary>
     public async Task<SignInResult> SignInWithMagicLinkAsync(string token, string? region = null, CancellationToken cancellationToken = default)
     {
-        var host = string.IsNullOrWhiteSpace(region) ? BaseUrl : await HostOfAsync(region, cancellationToken).ConfigureAwait(false);
-        return await CompleteSignInAsync("/v1/client/sign_in/magic_link/verify", new { token }, cancellationToken, host).ConfigureAwait(false);
+        var host = string.IsNullOrWhiteSpace(region) ? null : await HostOfAsync(region, cancellationToken).ConfigureAwait(false);
+        return await CompleteSignInAsync("client.sign_in.magic_link.verify", new { token }, cancellationToken, host).ConfigureAwait(false);
     }
 
     // ---- SMS as a second factor ----
@@ -274,7 +277,7 @@ public sealed partial class FoxLoginClient
     /// <see cref="VerifyMfaAsync(string, string, string?, CancellationToken)"/> with factor <c>sms</c>.
     /// </summary>
     public async Task<StatusResult> SendMfaSmsCodeAsync(string mfaToken, CancellationToken cancellationToken = default) =>
-        await PostAsync<StatusResult>("/v1/client/sign_in/mfa/sms", new { mfa_token = mfaToken }, cancellationToken, MfaHost(mfaToken)).ConfigureAwait(false)
+        await CallAsync<StatusResult>("client.sign_in.mfa.sms", new { mfa_token = mfaToken }, cancellationToken, MfaHost(mfaToken)).ConfigureAwait(false)
         ?? new StatusResult { Status = "code_sent" };
 
     /// <summary>
@@ -285,7 +288,7 @@ public sealed partial class FoxLoginClient
     public async Task<StatusResult> SetupSmsMfaAsync(string phone, string? mfaToken = null, CancellationToken cancellationToken = default)
     {
         var normalized = FoxLoginValidators.NormalizePhone(phone) ?? throw InvalidPhone();
-        return await MfaCallAsync<StatusResult>("/v1/client/mfa/sms/setup", new Dictionary<string, object?> { ["phone"] = normalized }, mfaToken, cancellationToken).ConfigureAwait(false)
+        return await MfaCallAsync<StatusResult>("client.mfa.sms.setup", new Dictionary<string, object?> { ["phone"] = normalized }, mfaToken, cancellationToken).ConfigureAwait(false)
             ?? new StatusResult { Status = "code_sent" };
     }
 
@@ -295,7 +298,7 @@ public sealed partial class FoxLoginClient
     /// </summary>
     public async Task<SmsMfaEnableResult> EnableSmsMfaAsync(string code, string? mfaToken = null, CancellationToken cancellationToken = default)
     {
-        var r = await MfaCallAsync<JsonElement>("/v1/client/mfa/sms/enable", new Dictionary<string, object?> { ["code"] = code }, mfaToken, cancellationToken).ConfigureAwait(false);
+        var r = await MfaCallAsync<JsonElement>("client.mfa.sms.enable", new Dictionary<string, object?> { ["code"] = code }, mfaToken, cancellationToken).ConfigureAwait(false);
         if (r.ValueKind != JsonValueKind.Object) throw EmptyResponse();
         var phone = r.TryGetProperty("phone", out var p) && p.ValueKind == JsonValueKind.String ? p.GetString() ?? "" : "";
         User? user = null;
@@ -312,12 +315,12 @@ public sealed partial class FoxLoginClient
 
     /// <summary>Texts a code to the signed-in user's two-factor phone (to remove the factor, or for <see cref="StepUpAsync"/>).</summary>
     public async Task<StatusResult> SendSmsMfaCodeAsync(CancellationToken cancellationToken = default) =>
-        await MfaCallAsync<StatusResult>("/v1/client/mfa/sms/send", new Dictionary<string, object?>(), null, cancellationToken).ConfigureAwait(false)
+        await MfaCallAsync<StatusResult>("client.mfa.sms.send", new Dictionary<string, object?>(), null, cancellationToken).ConfigureAwait(false)
         ?? new StatusResult { Status = "code_sent" };
 
     /// <summary>Turns SMS two-factor off for the signed-in user; needs a current code.</summary>
     public async Task RemoveSmsMfaAsync(string code, CancellationToken cancellationToken = default) =>
-        await MfaCallAsync<JsonElement>("/v1/client/mfa/sms/remove", new Dictionary<string, object?> { ["code"] = code }, null, cancellationToken).ConfigureAwait(false);
+        await MfaCallAsync<JsonElement>("client.mfa.sms.remove", new Dictionary<string, object?> { ["code"] = code }, null, cancellationToken).ConfigureAwait(false);
 
     // ---- passkeys ----
     //
@@ -327,7 +330,7 @@ public sealed partial class FoxLoginClient
 
     /// <summary>Step 1 of the signed-in user adding a passkey: the creation options.</summary>
     public async Task<PasskeyChallenge> StartPasskeyRegistrationAsync(CancellationToken cancellationToken = default) =>
-        await AuthedAsync<PasskeyChallenge>(HttpMethod.Post, "/v1/client/passkeys/register/start", null, cancellationToken).ConfigureAwait(false)
+        await AuthedAsync<PasskeyChallenge>("client.passkeys.register.start", null, null, cancellationToken).ConfigureAwait(false)
         ?? throw EmptyResponse();
 
     /// <summary>Step 2: the authenticator's answer (<paramref name="credential"/>, any JSON-serialisable value such as a <see cref="JsonElement"/>). Returns the new passkey.</summary>
@@ -335,54 +338,48 @@ public sealed partial class FoxLoginClient
     {
         var body = new Dictionary<string, object?> { ["passkey_token"] = passkeyToken, ["credential"] = credential };
         if (!string.IsNullOrEmpty(name)) body["name"] = name;
-        return await AuthedAsync<Passkey>(HttpMethod.Post, "/v1/client/passkeys/register/finish", body, cancellationToken).ConfigureAwait(false)
+        return await AuthedAsync<Passkey>("client.passkeys.register.finish", null, body, cancellationToken).ConfigureAwait(false)
             ?? throw EmptyResponse();
     }
 
     /// <summary>The signed-in user's passkeys.</summary>
     public async Task<IReadOnlyList<Passkey>> ListPasskeysAsync(CancellationToken cancellationToken = default)
     {
-        var list = await AuthedAsync<PasskeyList>(HttpMethod.Get, "/v1/client/passkeys", null, cancellationToken).ConfigureAwait(false);
+        var list = await AuthedAsync<PasskeyList>("client.passkeys.list", null, null, cancellationToken).ConfigureAwait(false);
         return list?.Data ?? new List<Passkey>();
     }
 
     /// <summary>Renames one of the signed-in user's passkeys.</summary>
     public async Task<Passkey> RenamePasskeyAsync(string id, string name, CancellationToken cancellationToken = default) =>
-        await AuthedAsync<Passkey>(HttpMethod.Patch, "/v1/client/passkeys/" + Uri.EscapeDataString(id), new { name }, cancellationToken).ConfigureAwait(false)
+        await AuthedAsync<Passkey>("client.passkeys.update", new Dictionary<string, string> { ["passkey_id"] = id }, new { name }, cancellationToken).ConfigureAwait(false)
         ?? throw EmptyResponse();
 
     /// <summary>Removes one of the signed-in user's passkeys.</summary>
     public async Task DeletePasskeyAsync(string id, CancellationToken cancellationToken = default) =>
-        await AuthedAsync<JsonElement>(HttpMethod.Delete, "/v1/client/passkeys/" + Uri.EscapeDataString(id), null, cancellationToken).ConfigureAwait(false);
+        await AuthedAsync<JsonElement>("client.passkeys.delete", new Dictionary<string, string> { ["passkey_id"] = id }, null, cancellationToken).ConfigureAwait(false);
 
     /// <summary>Starts a sign-in with a passkey, with no email typed: the request options.</summary>
     public async Task<PasskeyChallenge> StartPasskeySignInAsync(CancellationToken cancellationToken = default) =>
-        await JsonHttp.SendAsync<PasskeyChallenge>(
-            _httpClient,
-            HttpMethod.Post,
-            BaseUrl + "/v1/client/sign_in/passkey",
-            new Dictionary<string, string> { ["X-Fox-Publishable-Key"] = _key },
-            null,
-            cancellationToken).ConfigureAwait(false)
+        await CallAsync<PasskeyChallenge>("client.sign_in.passkey", null, cancellationToken).ConfigureAwait(false)
         ?? throw EmptyResponse();
 
     /// <summary>Sends the authenticator's answer and signs the user in.</summary>
     public Task<SignInResult> FinishPasskeySignInAsync(string passkeyToken, object credential, CancellationToken cancellationToken = default) =>
-        CompleteSignInAsync("/v1/client/sign_in/passkey/verify", new { passkey_token = passkeyToken, credential }, cancellationToken, BaseUrl);
+        CompleteSignInAsync("client.sign_in.passkey.verify", new { passkey_token = passkeyToken, credential }, cancellationToken);
 
     /// <summary>
     /// The request options for the user's passkey during a sign-in that returned
     /// <c>mfa_required</c> with <c>passkey</c> in <see cref="SignInResult.Factors"/>.
     /// </summary>
     public async Task<PasskeyChallenge> StartPasskeyMfaAsync(string mfaToken, CancellationToken cancellationToken = default) =>
-        await PostAsync<PasskeyChallenge>("/v1/client/sign_in/mfa/passkey", new { mfa_token = mfaToken }, cancellationToken, MfaHost(mfaToken)).ConfigureAwait(false)
+        await CallAsync<PasskeyChallenge>("client.sign_in.mfa.passkey", new { mfa_token = mfaToken }, cancellationToken, MfaHost(mfaToken)).ConfigureAwait(false)
         ?? throw EmptyResponse();
 
     /// <summary>Uses the passkey as the second factor: finishes the sign-in, stores the session and returns the user.</summary>
     public async Task<User> FinishPasskeyMfaAsync(string mfaToken, string passkeyToken, object credential, CancellationToken cancellationToken = default)
     {
         var host = MfaHost(mfaToken);
-        var session = await PostAsync<Session>("/v1/client/sign_in/mfa/passkey/verify",
+        var session = await CallAsync<Session>("client.sign_in.mfa.passkey.verify",
                 new { mfa_token = mfaToken, passkey_token = passkeyToken, credential }, cancellationToken, host).ConfigureAwait(false)
             ?? throw EmptyResponse();
         _mfaHosts.TryRemove(mfaToken, out _);
@@ -428,7 +425,7 @@ public sealed partial class FoxLoginClient
             ("code_challenge_method", "S256"),
         };
         if (!string.IsNullOrEmpty(locale)) query.Add(("locale", locale));
-        return BuildUrl($"{BaseUrl}/hosted/{page}", query);
+        return BuildUrl(EntryHost() + PathNow(page switch { "sign-up" => "hosted.sign_up", "reset-password" => "hosted.reset_password", _ => "hosted.sign_in" }), query);
     }
 
     /// <summary>
@@ -438,8 +435,8 @@ public sealed partial class FoxLoginClient
     /// </summary>
     public async Task<SignInResult> ExchangeHostedCodeAsync(string code, string codeVerifier, string redirectUri, string? region = null, CancellationToken cancellationToken = default)
     {
-        var host = string.IsNullOrWhiteSpace(region) ? BaseUrl : await HostOfAsync(region, cancellationToken).ConfigureAwait(false);
-        return await CompleteSignInAsync("/v1/client/hosted/token",
+        var host = string.IsNullOrWhiteSpace(region) ? null : await HostOfAsync(region, cancellationToken).ConfigureAwait(false);
+        return await CompleteSignInAsync("client.hosted.token",
             new { code, code_verifier = codeVerifier, redirect_uri = redirectUri }, cancellationToken, host).ConfigureAwait(false);
     }
 
@@ -475,7 +472,8 @@ public sealed partial class FoxLoginClient
         var query = new List<(string, string)> { ("publishable_key", _key), ("redirect_uri", redirectUri), ("session_id", session.SessionId) };
         if (!string.IsNullOrEmpty(state)) query.Add(("state", state));
         if (!string.IsNullOrEmpty(locale)) query.Add(("locale", locale));
+        var (_, path, _) = await ResolveAsync("hosted.sign_out", null, null, cancellationToken).ConfigureAwait(false);
         var host = await SessionHostAsync(session, cancellationToken).ConfigureAwait(false);
-        return BuildUrl(host + "/hosted/sign-out", query);
+        return BuildUrl(host + path, query);
     }
 }
