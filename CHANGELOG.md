@@ -2,6 +2,67 @@
 
 ## Unreleased
 
+### Flexible sign-in identifiers
+
+Users sign in with an email, a phone number (E.164) or a username; an account may have no email.
+
+#### Breaking changes
+
+- `User.Email` is now `string?` (null for an account without an email).
+- `CreateUserRequest.Email` is no longer `required`; give at least one of `Email`, `Phone`,
+  `Username` (`400 missing_identifier`). Null values (`Name`, `Password`) are no longer sent.
+- `FoxLoginTokenVerifier.VerifyTokenAsync` / `FoxLoginTokens.VerifyAsync` refuse a token with a
+  non-empty `req` claim (a restricted "requirements" token) with `403 requirements_pending`
+  (`Details["requirements"]`): it is never treated as signed in.
+- A sign-in may now answer `status: "requirements"`: `SignInResult.IsRequirements`, nothing is
+  stored, `client.User` stays null until `CompleteRequirementsAsync`. Code that assumed every
+  non-MFA result is signed in must check `Status`.
+- `GET /v1/client/app` no longer has `label_groups`, and sign-up no longer takes labels
+  (`400 labels_not_allowed`); this SDK never sent them. Set labels from your backend with
+  `SetLabelsAsync`.
+- Changing email, phone or username through `UpdateProfileAsync` answers
+  `409 identifier_change_required`; use the identifier calls.
+
+#### Added
+
+- Models: `User.Phone`, `PhoneVerified`, `Username`, `Identifiers` (`Identifier`: `Id`, `Kind`,
+  `Value`, `Verified`, `VerifiedAt`, `Primary`, `Source`, `State`), `Frozen`,
+  `IdentifierChange` (management object, raw JSON). `SessionClaims.PhoneNumber`,
+  `PhoneNumberVerified`, `PreferredUsername`, `Req`. `AppConfig.Identifiers`
+  (`IdentifierSettings`: email / phone / username modes, `Guest`, `DefaultCallingCode`),
+  `SignInMethods.Sms`, `FieldRule.Normalized` (`on` read as `optional`), `CustomField.OffSince`.
+- `SignInResult`: status `requirements` with `Requirements`, `Details` (`RequirementsDetails`:
+  `Fields`, `Identifiers`, `Verify`), `RequirementsToken`, `ExpiresIn`.
+- Frontend: `SignUpAsync(SignUpRequest)` (email / phone / username, returns `SignUpResult`:
+  `verification_sent` with `Channel`, or the sign-in outcome for a username-only sign-up),
+  `VerifySignUpWithIdentifierAsync`, `StartSignUpWithIdentifierAsync`,
+  `CheckSignUpCodeWithIdentifierAsync`, `CompleteSignUpAsync(CompleteSignUpRequest)`,
+  `SignUpAsGuestAsync(country)` (`403 guest_disabled`), `SendSignInCodeToIdentifierAsync` /
+  `VerifySignInCodeAsync` (`POST /v1/client/sign_in/code[/verify]`),
+  `StartPasswordResetWithIdentifierAsync` / `ConfirmPasswordResetWithIdentifierAsync`,
+  `CompleteRequirementsAsync`, `GetRequirementsProfileAsync`, `UpdateRequirementsProfileAsync`,
+  public `HostForIdentifierAsync` and `FoxLoginFrontend.IdentifierKind` (the server's sign-in box
+  rule). `SignInWithIdentifierAsync` now also takes a phone number (located by phone).
+- Feature unit `FoxLogin.Frontend.Identifiers` (also on `FoxLoginClient`): `ListIdentifiersAsync`,
+  `StartIdentifierChangeAsync`, `SubmitOldCodeAsync`, `PasskeyOptionsForChangeAsync`,
+  `SubmitFactorAsync` (`StrongFactor`: TOTP, recovery code or passkey), `ConfirmIdentifierChangeAsync`,
+  `ResendIdentifierChangeCodeAsync`, `CancelIdentifierChangeAsync`, `MakeIdentifierPrimaryAsync`,
+  `DisputeIdentifierChangeAsync`, `RestoreIdentifierDisputeAsync`. Each takes an optional
+  requirements token.
+- Server: `CreateUserRequest.Phone`, `Username`, `PhoneVerified`, `Profile`; `ListUsersAsync`
+  (`ListUsersQuery` with `EmailVerified` / `PhoneVerified` filters, returns `UserPage`);
+  `SetLabelsAsync`; `ListUserIdentifiersAsync`, `AddUserIdentifierAsync`,
+  `UpdateUserIdentifierAsync`, `DeleteUserIdentifierAsync`, `UnfreezeUserAsync` (returns
+  `IdentifierWriteResult`, `IsApprovalRequested` for `202 approval_requested`);
+  `VerifyLinkAsync(token, LinkExpectations)` (`POST /v1/links/verify`, `410 link_stale`).
+- `FoxLoginErrorCodes`: `strong_factor_required`, `link_stale`, `requirements_pending`,
+  `identifier_taken`, `identifier_change_required`, `last_identifier`, `required_identifier`,
+  `identifiers_frozen`, `labels_not_allowed`, `guest_disabled`, `missing_identifier`,
+  `plan_limit`, `custom_field_not_deletable`, `invalid_phone`, `invalid_username`.
+- Built-in operations for the new endpoints (used when the discovery document does not list them).
+
+### Entry points
+
 - **Frontend and server entry points.** Namespace `FoxLogin.Frontend` has `FoxLoginFrontend`,
   the core client (configuration, sign-up incl. steps, password and email-code sign-in, password
   reset, `VerifyMfaAsync`, tokens, profile, sign-out, checks, discovery). Features are extension

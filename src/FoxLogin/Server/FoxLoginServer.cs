@@ -87,7 +87,8 @@ public class FoxLoginServer
 
     private static Dictionary<string, string> P(params (string Key, string Value)[] values) => values.ToDictionary(v => v.Key, v => v.Value);
 
-    private async Task<T?> CallAsync<T>(string operationId, IReadOnlyDictionary<string, string>? pathParams, IReadOnlyDictionary<string, string>? query, object? body, CancellationToken cancellationToken)
+    private async Task<T?> CallAsync<T>(string operationId, IReadOnlyDictionary<string, string>? pathParams, IReadOnlyDictionary<string, string>? query, object? body, CancellationToken cancellationToken,
+        string? rawQuery = null)
     {
         var doc = await _discovery.CurrentAsync(cancellationToken).ConfigureAwait(false);
         var op = Operations.Find(doc, Operations.Management, operationId) ?? throw Operations.Unknown(operationId);
@@ -96,7 +97,7 @@ public class FoxLoginServer
         return await JsonHttp.SendAsync<T>(
             _httpClient,
             Operations.Method(op),
-            host + Operations.Fill(operationId, op.Path, pathParams, query),
+            host + Operations.Fill(operationId, op.Path, pathParams, query) + (rawQuery is null ? "" : (op.Path.Contains('?') ? "&" : "?") + rawQuery),
             new Dictionary<string, string> { ["Authorization"] = "Bearer " + _key },
             body,
             cancellationToken).ConfigureAwait(false);
@@ -171,17 +172,27 @@ public class FoxLoginServer
         await CallAsync<ClaimLink>("organization.claim_link", null, null, new { }, cancellationToken).ConfigureAwait(false)
         ?? throw EmptyResponse();
 
+    /// <summary>
+    /// Creates a user with an email, a phone number and/or a username (at least one;
+    /// <c>400 missing_identifier</c> otherwise). Identifiers cannot be changed with a user update
+    /// later (<c>409 identifier_change_required</c>): use <see cref="AddUserIdentifierAsync"/> and its siblings.
+    /// </summary>
     public async Task<User> CreateUserAsync(string appId, CreateUserRequest input, CancellationToken cancellationToken = default)
     {
-        var body = new
+        if (input is null) throw new ArgumentNullException(nameof(input));
+        var body = new Dictionary<string, object?>
         {
-            email = input.Email,
-            country = input.Country,
-            name = input.Name,
-            labels = input.Labels ?? new Labels(),
-            password = input.Password,
-            email_verified = input.EmailVerified,
+            ["country"] = input.Country,
+            ["labels"] = input.Labels ?? new Labels(),
+            ["email_verified"] = input.EmailVerified,
         };
+        if (input.Email is not null) body["email"] = input.Email;
+        if (input.Phone is not null) body["phone"] = input.Phone;
+        if (input.Username is not null) body["username"] = input.Username;
+        if (input.Name is not null) body["name"] = input.Name;
+        if (input.Password is not null) body["password"] = input.Password;
+        if (input.PhoneVerified is not null) body["phone_verified"] = input.PhoneVerified;
+        if (input.Profile is not null) body["profile"] = input.Profile;
         return await CallAsync<User>("users.create", P(("app_id", appId)), null, body, cancellationToken).ConfigureAwait(false)
             ?? throw new FoxLoginError(0, "empty_response", "The server returned an empty response.");
     }
@@ -193,6 +204,111 @@ public class FoxLoginServer
     }
 
     private static FoxLoginError EmptyResponse() => new(0, "empty_response", "The server returned an empty response.");
+
+    /// <summary>
+    /// Lists users, newest first by default, across regions (<c>GET /v1/applications/{appId}/users</c>).
+    /// <see cref="ListUsersQuery.EmailVerified"/> / <see cref="ListUsersQuery.PhoneVerified"/>
+    /// <c>false</c> find users whose email / phone is not verified.
+    /// </summary>
+    public async Task<UserPage> ListUsersAsync(string appId, ListUsersQuery? query = null, CancellationToken cancellationToken = default)
+    {
+        var q = new List<KeyValuePair<string, string>>();
+        if (query is not null)
+        {
+            if (query.Q is not null) q.Add(new("q", query.Q));
+            if (query.Email is not null) q.Add(new("email", query.Email));
+            foreach (var label in query.Labels ?? Array.Empty<string>()) q.Add(new("label", label));
+            if (query.EmailVerified is { } ev) q.Add(new("email_verified", ev ? "true" : "false"));
+            if (query.PhoneVerified is { } pv) q.Add(new("phone_verified", pv ? "true" : "false"));
+            if (query.Sort is not null) q.Add(new("sort", query.Sort));
+            if (query.Limit is { } limit) q.Add(new("limit", limit.ToString(CultureInfo.InvariantCulture)));
+            if (query.Cursor is not null) q.Add(new("cursor", query.Cursor));
+            if (query.Count) q.Add(new("count", "true"));
+        }
+        // Several label filters repeat the key: the query is built here, not from a dictionary.
+        var suffix = q.Count == 0 ? null : string.Join("&", q.Select(kv => Uri.EscapeDataString(kv.Key) + "=" + Uri.EscapeDataString(kv.Value)));
+        return await CallAsync<UserPage>("users.list", P(("app_id", appId)), null, null, cancellationToken, suffix).ConfigureAwait(false)
+            ?? throw EmptyResponse();
+    }
+
+    /// <summary>
+    /// Replaces a user's labels (<c>PUT /v1/applications/{appId}/users/{userId}/labels</c>); the
+    /// next session token carries them. End users cannot pick labels at sign-up: when your app
+    /// lets people choose one, your backend calls this with the choice. Returns the stored labels.
+    /// </summary>
+    public async Task<Labels> SetLabelsAsync(string appId, string userId, Labels labels, CancellationToken cancellationToken = default) =>
+        await CallAsync<Labels>("users.labels.set", P(("app_id", appId), ("user_id", userId)), null, labels ?? new Labels(), cancellationToken).ConfigureAwait(false)
+        ?? throw EmptyResponse();
+
+    /// <summary>A user's identifiers (emails, phones, usernames) with their verified state, primary flag, source and state.</summary>
+    public async Task<IReadOnlyList<Identifier>> ListUserIdentifiersAsync(string appId, string userId, CancellationToken cancellationToken = default)
+    {
+        var answer = await CallAsync<JsonElement>("users.identifiers.list", P(("app_id", appId), ("user_id", userId)), null, null, cancellationToken).ConfigureAwait(false);
+        if (answer.ValueKind == JsonValueKind.Array) return answer.Deserialize<List<Identifier>>() ?? new List<Identifier>();
+        if (answer.ValueKind == JsonValueKind.Object)
+        {
+            foreach (var name in new[] { "identifiers", "data" })
+            {
+                if (answer.TryGetProperty(name, out var list) && list.ValueKind == JsonValueKind.Array) return list.Deserialize<List<Identifier>>() ?? new List<Identifier>();
+            }
+        }
+        return new List<Identifier>();
+    }
+
+    /// <summary>
+    /// Adds an identifier to a user as the owner (<c>source=owner</c>, unverified unless set);
+    /// the user's existing channels are notified. A Support-role member's call answers
+    /// <c>202 approval_requested</c> (<see cref="IdentifierWriteResult.IsApprovalRequested"/>).
+    /// </summary>
+    public async Task<IdentifierWriteResult> AddUserIdentifierAsync(string appId, string userId, AddIdentifierRequest input, CancellationToken cancellationToken = default)
+    {
+        var body = new Dictionary<string, object?> { ["kind"] = input.Kind, ["value"] = input.Value };
+        if (input.Verified is not null) body["verified"] = input.Verified;
+        if (input.Primary is not null) body["primary"] = input.Primary;
+        return await CallAsync<IdentifierWriteResult>("users.identifiers.create", P(("app_id", appId), ("user_id", userId)), null, body, cancellationToken).ConfigureAwait(false)
+            ?? new IdentifierWriteResult();
+    }
+
+    /// <summary>Changes a user's identifier as the owner (<c>PATCH …/identifiers/{identifierId}</c>). May answer <c>approval_requested</c>.</summary>
+    public async Task<IdentifierWriteResult> UpdateUserIdentifierAsync(string appId, string userId, string identifierId, UpdateIdentifierRequest input,
+        CancellationToken cancellationToken = default)
+    {
+        var body = new Dictionary<string, object?>();
+        if (input.Value is not null) body["value"] = input.Value;
+        if (input.Verified is not null) body["verified"] = input.Verified;
+        if (input.Primary is not null) body["primary"] = input.Primary;
+        return await CallAsync<IdentifierWriteResult>("users.identifiers.update", P(("app_id", appId), ("user_id", userId), ("identifier_id", identifierId)), null, body, cancellationToken).ConfigureAwait(false)
+            ?? new IdentifierWriteResult();
+    }
+
+    /// <summary>
+    /// Removes a user's identifier as the owner. The last identifier (<c>409 last_identifier</c>)
+    /// and the last of a required kind (<c>409 required_identifier</c>) stay. May answer <c>approval_requested</c>.
+    /// </summary>
+    public async Task<IdentifierWriteResult> DeleteUserIdentifierAsync(string appId, string userId, string identifierId, CancellationToken cancellationToken = default) =>
+        await CallAsync<IdentifierWriteResult>("users.identifiers.delete", P(("app_id", appId), ("user_id", userId), ("identifier_id", identifierId)), null, null, cancellationToken).ConfigureAwait(false)
+        ?? new IdentifierWriteResult();
+
+    /// <summary>Lifts the freeze a dispute put on a user's identifier changes. May answer <c>approval_requested</c>.</summary>
+    public async Task<IdentifierWriteResult> UnfreezeUserAsync(string appId, string userId, CancellationToken cancellationToken = default) =>
+        await CallAsync<IdentifierWriteResult>("users.unfreeze", P(("app_id", appId), ("user_id", userId)), null, new { }, cancellationToken).ConfigureAwait(false)
+        ?? new IdentifierWriteResult();
+
+    /// <summary>
+    /// Checks a Fox Login link token (magic link, password reset, verification, invitation)
+    /// before acting on it in your backend (<c>POST /v1/links/verify</c>, secret key only): the
+    /// identifier it was sent to must still belong to the same user, and, when given, to
+    /// <see cref="LinkExpectations.ExpectEmail"/> / <see cref="LinkExpectations.ExpectUserId"/>.
+    /// A link whose identifier changed or whose user is gone throws <c>410 link_stale</c>.
+    /// </summary>
+    public async Task<LinkVerification> VerifyLinkAsync(string token, LinkExpectations? expect = null, CancellationToken cancellationToken = default)
+    {
+        var body = new Dictionary<string, object?> { ["token"] = token };
+        if (expect?.ExpectEmail is not null) body["expect_email"] = expect.ExpectEmail;
+        if (expect?.ExpectUserId is not null) body["expect_user_id"] = expect.ExpectUserId;
+        return await CallAsync<LinkVerification>("links.verify", null, null, body, cancellationToken).ConfigureAwait(false)
+            ?? throw EmptyResponse();
+    }
 
     /// <summary>
     /// Fetches up to 100 users by id in one call, across regions. Ids that belong to no user of

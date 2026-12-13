@@ -351,6 +351,66 @@ Both need a signed-in user (`signed_out`, 401, otherwise) and update `fox.User`.
 `field_not_editable`, `missing_field`, `invalid_field` (400) and `field_taken` (409), with
 `Details["field"]`.
 
+### Email, phone or username
+
+An account signs in with an email, a phone number (international format) or a username, and may
+have no email (`User.Email` is null then). `GetAppConfigAsync()` tells which ones the application
+takes (`app.Identifiers.Email` / `.Phone` / `.Username`: `off`, `optional`, `required`).
+
+```csharp
+// Sign-up: a code goes to the email if given, else by SMS; a username alone signs in at once.
+var up = await fox.SignUpAsync(new SignUpRequest { Phone = "+905321234567", Password = pw, Country = "TR" });
+if (up.IsVerificationSent) await fox.VerifySignUpWithIdentifierAsync("+905321234567", code); // up.Channel == "phone"
+
+// Sign-in with whatever was typed in the box (email, phone or username).
+var result = await fox.SignInWithIdentifierAsync(typed, pw);
+await fox.SendSignInCodeToIdentifierAsync(typed);          // email code or SMS, by kind
+await fox.VerifySignInCodeAsync(typed, code);
+await fox.StartPasswordResetWithIdentifierAsync(typed);    // email or SMS code
+await fox.SignUpAsGuestAsync("TR");                        // guests on (403 guest_disabled otherwise)
+```
+
+Users cannot pick labels at sign-up any more (`400 labels_not_allowed`); see
+"Let users choose a label" below.
+
+### Requirements after sign-in
+
+A right sign-in may still owe something: `result.IsRequirements` with `result.Requirements`
+(`data_required`, `verification_required`, `mfa_setup_required`) and `result.Details` (missing
+fields, identifiers). Nothing is stored; `result.RequirementsToken` works only for meeting them:
+
+```csharp
+if (result.IsRequirements)
+{
+    var t = result.RequirementsToken!;
+    await fox.UpdateRequirementsProfileAsync(t, profile: new Dictionary<string, object?> { ["company"] = "Anka" });
+    // verification_required: add / verify the identifier with the token (see below)
+    result = await fox.CompleteRequirementsAsync(t); // signed_in: the session is stored
+}
+```
+
+Your backend never accepts such a token: `FoxLoginTokenVerifier` refuses it with
+`403 requirements_pending`.
+
+### Users manage their identifiers
+
+`using FoxLogin.Frontend.Identifiers;` (or `FoxLoginClient`). Adding, changing or deleting an
+email, phone or username needs a strong factor (authenticator app, passkey or recovery codes;
+`403 strong_factor_required` otherwise) and runs in steps:
+
+```csharp
+var change = await fox.StartIdentifierChangeAsync(new IdentifierChangeRequest { Action = "change", Kind = "email", IdentifierId = id, Value = "new@b.com" });
+// change.Steps: old_code (sent to the current value), factor, new_code (sent to the new value)
+await fox.SubmitOldCodeAsync(change.Id, oldCode);
+await fox.SubmitFactorAsync(change.Id, new StrongFactor { Totp = "123456" });
+await fox.ConfirmIdentifierChangeAsync(change.Id, newCode); // updates fox.User
+```
+
+`ListIdentifiersAsync`, `MakeIdentifierPrimaryAsync`, `ResendIdentifierChangeCodeAsync`,
+`CancelIdentifierChangeAsync`, `PasskeyOptionsForChangeAsync`; the old value gets a notice with a
+dispute link (`DisputeIdentifierChangeAsync(token)` freezes the account,
+`RestoreIdentifierDisputeAsync` brings the old value back). Errors are in `FoxLoginErrorCodes`.
+
 ## Server quick start (your backend — verify tokens, manage users)
 
 ```csharp
@@ -366,7 +426,7 @@ try
 }
 catch (FoxLoginError e)
 {
-    // e.Code: "invalid_token" | "wrong_application", e.Status == 401
+    // e.Code: "invalid_token" | "wrong_application" (401), "requirements_pending" (403)
 }
 ```
 
@@ -386,7 +446,10 @@ var claims = await FoxLoginTokenVerifier.VerifyTokenAsync(bearerToken, new Verif
 ```
 
 `SessionClaims` also carries the auth facts: `Amr` (e.g. `["pwd", "totp", "mfa"]`), `AuthTime`,
-`Mfa`, `MfaTime`, `Email` and `EmailVerified`. Before a sensitive action, check them:
+`Mfa`, `MfaTime`, `Email` and `EmailVerified` (null when the user has no email), and with
+identifier claims on `PhoneNumber`, `PhoneNumberVerified`, `PreferredUsername`. A restricted
+token of a sign-in that still has requirements (`req` claim) is refused with
+`403 requirements_pending`. Before a sensitive action, check them:
 
 ```csharp
 FoxLoginTokenVerifier.RequireFreshAuth(claims, new FreshAuthOptions { MaxAge = TimeSpan.FromMinutes(5) });
@@ -464,6 +527,37 @@ await admin.UpdateProviderAsync("app_123", "github", new UpdateProviderRequest
         ClientSecret = Environment.GetEnvironmentVariable("GITHUB_CLIENT_SECRET"),
     },
 });
+```
+
+### Users, identifiers, labels and links
+
+```csharp
+// Create a user with a phone and/or a username (at least one identifier).
+await admin.CreateUserAsync("app_123", new CreateUserRequest { Phone = "+905321234567", PhoneVerified = true, Username = "ayse", Country = "TR" });
+
+// Users whose email / phone is not verified.
+var users = await admin.ListUsersAsync("app_123", new ListUsersQuery { EmailVerified = false }); // users.NextCursor
+
+// Identifiers can't be changed with a user update (409 identifier_change_required): use these.
+await admin.ListUserIdentifiersAsync("app_123", "usr_1");
+var added = await admin.AddUserIdentifierAsync("app_123", "usr_1", new AddIdentifierRequest { Kind = "email", Value = "a@b.com" });
+if (added.IsApprovalRequested) { /* a Support-role key: an owner approves added.Request */ }
+await admin.DeleteUserIdentifierAsync("app_123", "usr_1", "idn_1");
+await admin.UnfreezeUserAsync("app_123", "usr_1"); // after a dispute
+
+// Before acting on a Fox Login link in your backend: still the same user and identifier?
+var link = await admin.VerifyLinkAsync(token, new LinkExpectations { ExpectEmail = "a@b.com" }); // 410 link_stale
+```
+
+#### Let users choose a label
+
+End users cannot pick labels at sign-up. When your app lets them choose (a plan, a store), show
+the choices in your frontend, send the choice to your backend, and set it there with the secret
+key:
+
+```csharp
+await admin.SetLabelsAsync("app_123", userId, new Labels { ["store"] = choice });
+// The next session token carries it (claims.Labels).
 ```
 
 ### ASP.NET Core middleware

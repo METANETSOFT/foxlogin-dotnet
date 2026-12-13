@@ -188,3 +188,62 @@ internal sealed record SocialProviderList
     [JsonPropertyName("data")]
     public List<SocialProvider> Data { get; init; } = new();
 }
+
+/// <summary>A page of <see cref="FoxLogin.Server.FoxLoginServer.ListUsersAsync"/>.</summary>
+public sealed record UserPage
+{
+    [JsonPropertyName("data")]
+    public List<User> Data { get; init; } = new();
+
+    [JsonPropertyName("has_more")]
+    public bool HasMore { get; init; }
+
+    /// <summary>Pass as <see cref="FoxLogin.ListUsersQuery.Cursor"/> for the next page; null on the last.</summary>
+    [JsonPropertyName("next_cursor")]
+    public string? NextCursor { get; init; }
+
+    /// <summary>The number of matches, when counted.</summary>
+    [JsonPropertyName("total")]
+    public long? Total { get; init; }
+}
+
+/// <summary>
+/// The answer of an owner identifier call. A Support-role member's call is not applied but
+/// becomes an approval request: <see cref="Status"/> <c>approval_requested</c>
+/// (<see cref="IsApprovalRequested"/>) with <see cref="Request"/>. Otherwise the fields the
+/// server sends (<see cref="Identifier"/>, <see cref="User"/>, <see cref="Identifiers"/>) are set.
+/// </summary>
+public sealed record IdentifierWriteResult
+{
+    [JsonPropertyName("status")]
+    public string? Status { get; init; }
+
+    /// <summary>The approval request (its shape is the server's).</summary>
+    [JsonPropertyName("request")]
+    public JsonElement? Request { get; init; }
+
+    [JsonPropertyName("identifier")]
+    public Identifier? Identifier { get; init; }
+
+    [JsonPropertyName("user")]
+    public User? User { get; init; }
+
+    [JsonPropertyName("identifiers")]
+    public List<Identifier>? Identifiers { get; init; }
+
+    public bool IsApprovalRequested => Status == "approval_requested";
+}
+
+/// <summary>The answer of <see cref="FoxLogin.Server.FoxLoginServer.VerifyLinkAsync"/> for a link that still holds (a stale one throws <c>410 link_stale</c>).</summary>
+public sealed record LinkVerification
+{
+    [JsonPropertyName("valid")]
+    public bool Valid { get; init; }
+
+    [JsonPropertyName("user_id")]
+    public string? UserId { get; init; }
+
+    /// <summary>The identifier the link was sent to, as the server sends it.</summary>
+    [JsonPropertyName("identifier")]
+    public JsonElement? Identifier { get; init; }
+}

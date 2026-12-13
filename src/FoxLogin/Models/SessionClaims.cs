@@ -50,11 +50,32 @@ public sealed record SessionClaims
     [JsonPropertyName("mfa_time")]
     public long? MfaTime { get; init; }
 
-    /// <summary>The user's email, when the application puts it in tokens (<c>token.email_claims</c>).</summary>
+    /// <summary>The user's email, when the application puts it in tokens (<c>token.email_claims</c>); null when the user has no email.</summary>
     [JsonPropertyName("email")]
     public string? Email { get; init; }
 
     /// <summary>Whether <see cref="Email"/> is verified, when the application puts it in tokens.</summary>
     [JsonPropertyName("email_verified")]
     public bool? EmailVerified { get; init; }
+
+    /// <summary>The primary phone (E.164), when the application puts identifiers in tokens (<c>token.identifier_claims</c>) and the user has one.</summary>
+    [JsonPropertyName("phone_number")]
+    public string? PhoneNumber { get; init; }
+
+    /// <summary>Whether <see cref="PhoneNumber"/> is verified, when present.</summary>
+    [JsonPropertyName("phone_number_verified")]
+    public bool? PhoneNumberVerified { get; init; }
+
+    /// <summary>The primary username, with <c>token.identifier_claims</c>.</summary>
+    [JsonPropertyName("preferred_username")]
+    public string? PreferredUsername { get; init; }
+
+    /// <summary>
+    /// The open requirements of a restricted (requirements) token: <c>data_required</c>,
+    /// <c>mfa_setup_required</c>, <c>verification_required</c>. Empty on a full session token.
+    /// <see cref="FoxLoginTokenVerifier.VerifyTokenAsync"/> refuses a token with requirements
+    /// (<c>403 requirements_pending</c>), so verified claims always have it empty.
+    /// </summary>
+    [JsonPropertyName("req")]
+    public List<string> Req { get; init; } = new();
 }

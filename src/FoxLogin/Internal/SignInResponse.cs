@@ -36,4 +36,13 @@ internal sealed record SignInResponse
 
     [JsonPropertyName("expires_in")]
     public int ExpiresIn { get; init; }
+
+    [JsonPropertyName("requirements")]
+    public List<string>? Requirements { get; init; }
+
+    [JsonPropertyName("details")]
+    public RequirementsDetails? Details { get; init; }
+
+    [JsonPropertyName("requirements_token")]
+    public string? RequirementsToken { get; init; }
 }

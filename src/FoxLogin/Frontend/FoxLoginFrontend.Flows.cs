@@ -99,7 +99,7 @@ public partial class FoxLoginFrontend
         return new StatusResult { Status = "verification_sent" };
     }
 
-    /// <summary>Step 2 (optional): is the emailed code right? Resolves to <c>code_valid</c>; the code stays usable for <see cref="CompleteSignUpAsync"/>.</summary>
+    /// <summary>Step 2 (optional): is the emailed code right? Resolves to <c>code_valid</c>; the code stays usable for <see cref="CompleteSignUpAsync(string, string, string, string?, IReadOnlyDictionary{string, object?}?, CancellationToken)"/>.</summary>
     public async Task<StatusResult> CheckSignUpCodeAsync(string email, string code, CancellationToken cancellationToken = default)
     {
         var host = await HostForEmailAsync(email, cancellationToken).ConfigureAwait(false);

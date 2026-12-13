@@ -42,15 +42,93 @@ public sealed record UpdateSignInSettings
     public bool? Username { get; init; }
 }
 
+/// <summary>
+/// The payload of <see cref="FoxLogin.Server.FoxLoginServer.CreateUserAsync"/>: at least one of
+/// <see cref="Email"/>, <see cref="Phone"/>, <see cref="Username"/> (<c>400 missing_identifier</c>
+/// otherwise). Null values are not sent.
+/// </summary>
 public sealed record CreateUserRequest
 {
-    public required string Email { get; init; }
+    public string? Email { get; init; }
+
+    /// <summary>International format (<c>+905321234567</c>).</summary>
+    public string? Phone { get; init; }
+
+    public string? Username { get; init; }
     public required string Country { get; init; }
     public string? Name { get; init; }
     /// <summary>Each value is a string or a list of strings; a <c>Dictionary&lt;string, string&gt;</c> converts implicitly.</summary>
     public Labels? Labels { get; init; }
     public string? Password { get; init; }
     public bool EmailVerified { get; init; }
+
+    /// <summary>The phone is already proven (sent only when set).</summary>
+    public bool? PhoneVerified { get; init; }
+
+    /// <summary>The values of the application's user fields.</summary>
+    public IReadOnlyDictionary<string, object?>? Profile { get; init; }
+}
+
+/// <summary>
+/// Filters of <see cref="FoxLogin.Server.FoxLoginServer.ListUsersAsync"/>
+/// (<c>GET /v1/applications/{appId}/users</c>). Null filters are not sent.
+/// </summary>
+public sealed record ListUsersQuery
+{
+    /// <summary>Free text: part of an email or a name, or a user id.</summary>
+    public string? Q { get; init; }
+
+    /// <summary>Exact email.</summary>
+    public string? Email { get; init; }
+
+    /// <summary><c>key:value</c> label filters (all must match).</summary>
+    public IReadOnlyList<string>? Labels { get; init; }
+
+    /// <summary><c>false</c>: users whose email is not verified (<c>email_verified=false</c>).</summary>
+    public bool? EmailVerified { get; init; }
+
+    /// <summary><c>false</c>: users whose phone is not verified (<c>phone_verified=false</c>).</summary>
+    public bool? PhoneVerified { get; init; }
+
+    /// <summary>E.g. <c>-created_at</c> (the default).</summary>
+    public string? Sort { get; init; }
+
+    /// <summary>1-200, default 50.</summary>
+    public int? Limit { get; init; }
+
+    public string? Cursor { get; init; }
+
+    /// <summary>Count the matches (first page).</summary>
+    public bool Count { get; init; }
+}
+
+/// <summary>
+/// An identifier an owner adds (<see cref="FoxLogin.Server.FoxLoginServer.AddUserIdentifierAsync"/>).
+/// Owner-set values start unverified unless <see cref="Verified"/> is set; the user's existing
+/// channels are notified first.
+/// </summary>
+public sealed record AddIdentifierRequest
+{
+    /// <summary><c>email</c>, <c>phone</c> or <c>username</c>.</summary>
+    public required string Kind { get; init; }
+    public required string Value { get; init; }
+    public bool? Verified { get; init; }
+    public bool? Primary { get; init; }
+}
+
+/// <summary>Changes to an identifier (<see cref="FoxLogin.Server.FoxLoginServer.UpdateUserIdentifierAsync"/>). Null leaves a value as it is.</summary>
+public sealed record UpdateIdentifierRequest
+{
+    public string? Value { get; init; }
+    public bool? Verified { get; init; }
+    public bool? Primary { get; init; }
+}
+
+/// <summary>Expectations of <see cref="FoxLogin.Server.FoxLoginServer.VerifyLinkAsync"/>: the link must still belong to this email / user.</summary>
+public sealed record LinkExpectations
+{
+    public string? ExpectEmail { get; init; }
+    public string? ExpectUserId { get; init; }
 }
 
 /// <summary>The payload of <see cref="FoxLogin.Server.FoxLoginServer.CreateInvitationAsync"/>. Only <see cref="Email"/> and <see cref="Country"/> are required.</summary>

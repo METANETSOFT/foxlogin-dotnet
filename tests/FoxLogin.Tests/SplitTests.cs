@@ -76,6 +76,7 @@ public class SplitTests
             ["FoxLogin.Frontend.Sms"] = "FoxLoginSms",
             ["FoxLogin.Frontend.Hosted"] = "FoxLoginHosted",
             ["FoxLogin.Frontend.Invitations"] = "FoxLoginInvitations",
+            ["FoxLogin.Frontend.Identifiers"] = "FoxLoginIdentifiers",
         }, units);
         foreach (var type in typeof(FoxLoginSocial).Assembly.GetExportedTypes().Where(t => units.ContainsValue(t.Name)))
         {

@@ -42,9 +42,41 @@ public sealed record AppConfig
     [JsonPropertyName("password_reset")]
     public PasswordResetSettings? PasswordReset { get; init; }
 
+    /// <summary>
+    /// Which identifiers sign-up takes (email / phone / username: off, optional or required),
+    /// whether guest accounts are on, and the calling code the sign-in box adds to a national
+    /// number. Null on older servers (email only).
+    /// </summary>
+    [JsonPropertyName("identifiers")]
+    public IdentifierSettings? Identifiers { get; init; }
+
     /// <summary>Whether passkeys are on. Null on older servers.</summary>
     [JsonPropertyName("passkeys")]
     public PasskeySettings? Passkeys { get; init; }
+}
+
+/// <summary>
+/// The <c>identifiers</c> object of <c>GET /v1/client/app</c>. Each mode is <c>off</c>,
+/// <c>optional</c> or <c>required</c>; a user gives at least one enabled identifier (unless a guest).
+/// </summary>
+public sealed record IdentifierSettings
+{
+    [JsonPropertyName("email")]
+    public string Email { get; init; } = "required";
+
+    [JsonPropertyName("phone")]
+    public string Phone { get; init; } = "off";
+
+    [JsonPropertyName("username")]
+    public string Username { get; init; } = "off";
+
+    /// <summary>Guest accounts (<see cref="FoxLogin.Frontend.FoxLoginFrontend.SignUpAsGuestAsync"/>) are on.</summary>
+    [JsonPropertyName("guest")]
+    public bool Guest { get; init; }
+
+    /// <summary>Digits (e.g. <c>90</c>) the sign-in box adds to a national number, or null.</summary>
+    [JsonPropertyName("default_calling_code")]
+    public string? DefaultCallingCode { get; init; }
 }
 
 public sealed record SignUpSettings
@@ -107,6 +139,10 @@ public sealed record SignInMethods
     /// </summary>
     [JsonPropertyName("username")]
     public bool Username { get; init; }
+
+    /// <summary>Sign-in with an SMS code (phone identifiers) is on. False on older servers.</summary>
+    [JsonPropertyName("sms")]
+    public bool Sms { get; init; }
 }
 
 public sealed record AppProviders
@@ -143,7 +179,11 @@ public sealed record UserFields
     public List<CustomField> Custom { get; init; } = new();
 }
 
-/// <summary><see cref="Mode"/> is <c>off</c>, <c>optional</c> or <c>required</c>.</summary>
+/// <summary>
+/// <see cref="Mode"/> is <c>off</c>, <c>optional</c> or <c>required</c> (<c>on</c> is read as
+/// <c>optional</c>: see <see cref="Normalized"/>). <c>email</c> is a field key too: its mode
+/// says whether sign-up asks for an email.
+/// </summary>
 public sealed record FieldRule
 {
     [JsonPropertyName("mode")]
@@ -151,6 +191,10 @@ public sealed record FieldRule
 
     [JsonPropertyName("editable")]
     public bool Editable { get; init; }
+
+    /// <summary><see cref="Mode"/> with the <c>on</c> alias read as <c>optional</c>.</summary>
+    [JsonIgnore]
+    public string Normalized => Mode == "on" ? "optional" : Mode;
 }
 
 /// <summary>
@@ -176,4 +220,8 @@ public sealed record CustomField
 
     [JsonPropertyName("options")]
     public List<string>? Options { get; init; }
+
+    /// <summary>When the field was turned off (RFC 3339), or null. It can be deleted 30 days later (<c>422 custom_field_not_deletable</c> before).</summary>
+    [JsonPropertyName("off_since")]
+    public string? OffSince { get; init; }
 }

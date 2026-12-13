@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using FoxLogin.Frontend;
 using FoxLogin.Frontend.Hosted;
+using FoxLogin.Frontend.Identifiers;
 using FoxLogin.Frontend.Invitations;
 using FoxLogin.Frontend.MagicLink;
 using FoxLogin.Frontend.Mfa;
@@ -205,4 +207,50 @@ public sealed class FoxLoginClient : FoxLoginFrontend
     public Task<SignInResult> AcceptInvitationAsync(string token, string? password = null, string? name = null,
         IReadOnlyDictionary<string, object?>? profile = null, CancellationToken cancellationToken = default) =>
         FoxLoginInvitations.AcceptInvitationAsync(this, token, password, name, profile, cancellationToken);
+
+    // ---- identifiers (FoxLogin.Frontend.Identifiers) ----
+
+    /// <inheritdoc cref="FoxLoginIdentifiers.ListIdentifiersAsync"/>
+    public Task<IdentifierList> ListIdentifiersAsync(string? requirementsToken = null, CancellationToken cancellationToken = default) =>
+        FoxLoginIdentifiers.ListIdentifiersAsync(this, requirementsToken, cancellationToken);
+
+    /// <inheritdoc cref="FoxLoginIdentifiers.StartIdentifierChangeAsync"/>
+    public Task<IdentifierChange> StartIdentifierChangeAsync(IdentifierChangeRequest request, string? requirementsToken = null, CancellationToken cancellationToken = default) =>
+        FoxLoginIdentifiers.StartIdentifierChangeAsync(this, request, requirementsToken, cancellationToken);
+
+    /// <inheritdoc cref="FoxLoginIdentifiers.SubmitOldCodeAsync"/>
+    public Task<IdentifierChange?> SubmitOldCodeAsync(string changeId, string code, string? requirementsToken = null, CancellationToken cancellationToken = default) =>
+        FoxLoginIdentifiers.SubmitOldCodeAsync(this, changeId, code, requirementsToken, cancellationToken);
+
+    /// <inheritdoc cref="FoxLoginIdentifiers.PasskeyOptionsForChangeAsync"/>
+    public Task<IdentifierPasskeyOptions> PasskeyOptionsForChangeAsync(string changeId, string? requirementsToken = null, CancellationToken cancellationToken = default) =>
+        FoxLoginIdentifiers.PasskeyOptionsForChangeAsync(this, changeId, requirementsToken, cancellationToken);
+
+    /// <inheritdoc cref="FoxLoginIdentifiers.SubmitFactorAsync"/>
+    public Task<IdentifierChange?> SubmitFactorAsync(string changeId, StrongFactor factor, string? requirementsToken = null, CancellationToken cancellationToken = default) =>
+        FoxLoginIdentifiers.SubmitFactorAsync(this, changeId, factor, requirementsToken, cancellationToken);
+
+    /// <inheritdoc cref="FoxLoginIdentifiers.ConfirmIdentifierChangeAsync"/>
+    public Task<IdentifierChangeResult> ConfirmIdentifierChangeAsync(string changeId, string? code = null, string? requirementsToken = null, CancellationToken cancellationToken = default) =>
+        FoxLoginIdentifiers.ConfirmIdentifierChangeAsync(this, changeId, code, requirementsToken, cancellationToken);
+
+    /// <inheritdoc cref="FoxLoginIdentifiers.ResendIdentifierChangeCodeAsync"/>
+    public Task<IdentifierChange?> ResendIdentifierChangeCodeAsync(string changeId, string? requirementsToken = null, CancellationToken cancellationToken = default) =>
+        FoxLoginIdentifiers.ResendIdentifierChangeCodeAsync(this, changeId, requirementsToken, cancellationToken);
+
+    /// <inheritdoc cref="FoxLoginIdentifiers.CancelIdentifierChangeAsync"/>
+    public Task CancelIdentifierChangeAsync(string changeId, string? requirementsToken = null, CancellationToken cancellationToken = default) =>
+        FoxLoginIdentifiers.CancelIdentifierChangeAsync(this, changeId, requirementsToken, cancellationToken);
+
+    /// <inheritdoc cref="FoxLoginIdentifiers.MakeIdentifierPrimaryAsync"/>
+    public Task<IdentifierChangeResult> MakeIdentifierPrimaryAsync(string identifierId, CancellationToken cancellationToken = default) =>
+        FoxLoginIdentifiers.MakeIdentifierPrimaryAsync(this, identifierId, cancellationToken);
+
+    /// <inheritdoc cref="FoxLoginIdentifiers.DisputeIdentifierChangeAsync"/>
+    public Task<JsonElement> DisputeIdentifierChangeAsync(string token, CancellationToken cancellationToken = default) =>
+        FoxLoginIdentifiers.DisputeIdentifierChangeAsync(this, token, cancellationToken);
+
+    /// <inheritdoc cref="FoxLoginIdentifiers.RestoreIdentifierDisputeAsync"/>
+    public Task<IdentifierChangeResult> RestoreIdentifierDisputeAsync(string disputeId, StrongFactor factor, CancellationToken cancellationToken = default) =>
+        FoxLoginIdentifiers.RestoreIdentifierDisputeAsync(this, disputeId, factor, cancellationToken);
 }

@@ -107,6 +107,15 @@ public static class FoxLoginTokenVerifier
             throw Invalid("Malformed claims.");
         }
 
+        // A restricted token of a sign-in that still owes something (data, verification,
+        // two-factor setup) never counts as signed in.
+        if (claims.Req is { Count: > 0 })
+        {
+            throw new FoxLoginError(403, FoxLoginErrorCodes.RequirementsPending,
+                "This sign-in still has requirements to meet; the token only works for meeting them.",
+                details: new Dictionary<string, object?> { ["requirements"] = claims.Req.ToArray() });
+        }
+
         if (options.ApplicationId is not null && claims.App != options.ApplicationId)
         {
             throw new FoxLoginError(401, "wrong_application", "The token belongs to another application.");

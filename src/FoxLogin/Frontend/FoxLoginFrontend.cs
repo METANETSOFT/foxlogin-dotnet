@@ -79,6 +79,8 @@ public partial class FoxLoginFrontend
     /// <summary>Email -> host of its region (from sign-up or locate), so codes are checked where they were sent.</summary>
     internal readonly ConcurrentDictionary<string, string> _emailHosts = new();
     internal readonly ConcurrentDictionary<string, string> _mfaHosts = new();
+    /// <summary>Requirements token -> host of the region that issued it.</summary>
+    internal readonly ConcurrentDictionary<string, string> _requirementsHosts = new();
 
     internal readonly Discovery _discovery;
     /// <summary>The developer set <see cref="FoxLoginClientOptions.BaseUrl"/>: the entry host is fixed.</summary>
@@ -355,17 +357,52 @@ public partial class FoxLoginFrontend
     }
 
     /// <summary>
-    /// The region host for a sign-in identifier: an address with <c>@</c> is located as an email;
-    /// otherwise, when the application has <c>sign_in.username</c> on, as a username; else the entry host.
+    /// The region host for what was typed in a sign-in box (asks Fox Login once and caches it):
+    /// an address with <c>@</c> is located as an email, a phone number (see
+    /// <see cref="IdentifierKind"/>) as a phone; otherwise, when the application has usernames on,
+    /// as a username; else the entry host. Fox Login answers without telling whether an account exists.
     /// </summary>
-    internal async Task<string> HostForIdentifierAsync(string identifier, CancellationToken cancellationToken)
+    public async Task<string> HostForIdentifierAsync(string identifier, CancellationToken cancellationToken)
     {
         if ((identifier ?? "").Contains('@')) return await HostForEmailAsync(identifier!, cancellationToken).ConfigureAwait(false);
         var config = await TryGetAppConfigAsync(cancellationToken).ConfigureAwait(false);
-        return config?.SignIn.Username == true
-            ? await HostForUsernameAsync(identifier!, cancellationToken).ConfigureAwait(false)
+        var (kind, value) = IdentifierKind(identifier!, config?.Identifiers?.DefaultCallingCode);
+        if (kind == Identifier.PhoneKind) return await HostForPhoneAsync(value, cancellationToken).ConfigureAwait(false);
+        var usernames = config?.SignIn.Username == true || (config?.Identifiers is { } ids && ids.Username != "off");
+        return usernames
+            ? await HostForUsernameAsync(value, cancellationToken).ConfigureAwait(false)
             : EntryHost();
     }
+
+    /// <summary>
+    /// The kind of what was typed in a sign-in box, as the server reads it: with <c>@</c> an
+    /// email; <c>+</c> and digits (spaces, <c>-</c>, <c>( )</c>, <c>.</c> ignored) a phone; with
+    /// <paramref name="defaultCallingCode"/>, 6 or more digits a national phone number (<c>00…</c>
+    /// international, a leading <c>0</c> dropped); otherwise a username. Returns the kind
+    /// (<c>email</c>, <c>phone</c>, <c>username</c>) and the value (a phone in E.164).
+    /// </summary>
+    public static (string Kind, string Value) IdentifierKind(string typed, string? defaultCallingCode = null)
+    {
+        var t = (typed ?? "").Trim();
+        if (t.Contains('@')) return (Identifier.EmailKind, t);
+        var compact = new string(t.Where(c => c is not (' ' or '-' or '(' or ')' or '.')).ToArray());
+        if (compact.Length > 1 && compact[0] == '+' && compact[1..].All(char.IsAsciiDigit)) return (Identifier.PhoneKind, compact);
+        if (!string.IsNullOrEmpty(defaultCallingCode) && compact.Length >= 6 && compact.All(char.IsAsciiDigit))
+        {
+            if (compact.StartsWith("00", StringComparison.Ordinal)) return (Identifier.PhoneKind, "+" + compact[2..]);
+            var national = compact.StartsWith('0') ? compact[1..] : compact;
+            return (Identifier.PhoneKind, "+" + defaultCallingCode + national);
+        }
+        return (Identifier.UsernameKind, t);
+    }
+
+    /// <summary>The cache key of an identifier's host (the same keys <see cref="HostForEmailAsync"/> and its siblings use).</summary>
+    internal static string IdentifierHostKey(string kind, string value) => kind switch
+    {
+        Identifier.EmailKind => EmailKey(value),
+        Identifier.PhoneKind => "phone:" + (FoxLoginValidators.NormalizePhone(value) ?? value.Trim()),
+        _ => "username:" + value.Trim().ToLowerInvariant(),
+    };
 
     /// <summary>
     /// Host of the region the signed-in account lives in: every call after sign-in (refresh,
@@ -782,7 +819,8 @@ public partial class FoxLoginFrontend
     /// <paramref name="profile"/> (a null or <c>""</c> value removes it unless the field is
     /// required). Errors: <c>field_not_editable</c>, <c>missing_field</c>, <c>invalid_field</c>
     /// (400), <c>field_taken</c> (409), with <c>Details["field"]</c>; <c>signed_out</c> (401)
-    /// without a session.
+    /// without a session. Email, phone and username are identifiers and cannot be changed here
+    /// (<c>409 identifier_change_required</c>): use <c>FoxLogin.Frontend.Identifiers</c>.
     /// </summary>
     public async Task<User> UpdateProfileAsync(string? name = null, IReadOnlyDictionary<string, object?>? profile = null, CancellationToken cancellationToken = default)
     {
@@ -814,6 +852,24 @@ public partial class FoxLoginFrontend
         host ??= EntryHost();
         var response = await CallAsync<SignInResponse>(operationId, body, cancellationToken, host).ConfigureAwait(false)
             ?? throw new FoxLoginError(0, "empty_response", "The server returned an empty response.");
+        return await HandleSignInResponseAsync(response, host, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Interprets a sign-in-shaped answer from <paramref name="host"/>: MFA statuses and
+    /// <c>requirements</c> store nothing; a full session is stored.
+    /// </summary>
+    internal async Task<SignInResult> HandleSignInResponseAsync(SignInResponse response, string host, CancellationToken cancellationToken)
+    {
+        if (response.Status == SignInResult.RequirementsStatus)
+        {
+            // A restricted session: never stored as signed in (older clients would treat the
+            // access token as a session; this one keeps it apart as the requirements token).
+            var requirementsToken = response.RequirementsToken ?? response.AccessToken
+                ?? throw new FoxLoginError(0, "invalid_response", "requirements without requirements_token.");
+            _requirementsHosts[requirementsToken] = host;
+            return SignInResult.RequirementsPending(requirementsToken, response.Requirements, response.Details, response.ExpiresIn, response.User);
+        }
 
         if (response.Status is SignInResult.MfaRequiredStatus or SignInResult.MfaSetupRequiredStatus)
         {

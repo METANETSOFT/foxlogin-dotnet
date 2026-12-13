@@ -152,4 +152,55 @@ public class FoxLoginTokenVerifierTests
             FoxLoginTokenVerifier.VerifyTokenAsync(token, new VerifyOptions { Keys = Keys() }));
         Assert.Equal("invalid_token", error.Code);
     }
+
+    [Fact]
+    public async Task RejectsARequirementsToken()
+    {
+        var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        var token = Sign(new
+        {
+            iss = FoxLoginTokenVerifier.Issuer,
+            sub = "usr_eu_1",
+            rgn = "EU",
+            app = "app_1",
+            sid = "ses_1",
+            labels = new Dictionary<string, string>(),
+            iat = now,
+            exp = now + 600,
+            req = new[] { "data_required", "verification_required" },
+        });
+
+        var error = await Assert.ThrowsAsync<FoxLoginError>(() => FoxLoginTokenVerifier.VerifyTokenAsync(token, new VerifyOptions { Keys = Keys() }));
+        Assert.Equal((403, FoxLoginErrorCodes.RequirementsPending), (error.Status, error.Code));
+        Assert.Equal(new[] { "data_required", "verification_required" }, (string[])error.Details["requirements"]!);
+    }
+
+    [Fact]
+    public async Task ReadsIdentifierClaimsAndAnEmptyReq()
+    {
+        var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        var token = Sign(new
+        {
+            iss = FoxLoginTokenVerifier.Issuer,
+            sub = "usr_eu_1",
+            rgn = "EU",
+            app = "app_1",
+            sid = "ses_1",
+            labels = new Dictionary<string, string>(),
+            iat = now,
+            exp = now + 600,
+            phone_number = "+905321234567",
+            phone_number_verified = true,
+            preferred_username = "ayse_k",
+            req = Array.Empty<string>(),
+        });
+
+        var claims = await FoxLoginTokenVerifier.VerifyTokenAsync(token, new VerifyOptions { Keys = Keys() });
+        Assert.Null(claims.Email);
+        Assert.Null(claims.EmailVerified);
+        Assert.Equal("+905321234567", claims.PhoneNumber);
+        Assert.True(claims.PhoneNumberVerified);
+        Assert.Equal("ayse_k", claims.PreferredUsername);
+        Assert.Empty(claims.Req);
+    }
 }
