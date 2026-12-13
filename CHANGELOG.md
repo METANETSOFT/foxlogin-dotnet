@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- **Frontend and server entry points.** Namespace `FoxLogin.Frontend` has `FoxLoginFrontend`,
+  the core client (configuration, sign-up incl. steps, password and email-code sign-in, password
+  reset, `VerifyMfaAsync`, tokens, profile, sign-out, checks, discovery). Features are extension
+  methods on it in their own namespaces: `FoxLogin.Frontend.Social`, `.MagicLink`, `.Passkeys`,
+  `.Mfa`, `.Sms`, `.Hosted`, `.Invitations`; a trimmed app keeps only those it calls. Namespace
+  `FoxLogin.Server` has `FoxLoginServer` (the Management API client) and `FoxLoginTokens`
+  (token verification).
+- `FoxLoginClient` keeps its whole API and is now `FoxLoginFrontend` with every feature as a
+  method; `FoxLoginAdminClient` keeps its API and is now a subclass of `FoxLoginServer`.
+- `HandleRedirectAsync` from `FoxLogin.Frontend.Social` handles social returns only; magic
+  links have `HandleMagicLinkRedirectAsync` (also on `FoxLoginClient`).
+  `FoxLoginClient.HandleRedirectAsync` still does both.
 - `FOXLOGIN_BASE_URL` environment variable: the deployment root (e.g.
   `https://api-staging.foxlogin.app`) where the discovery document is read, for
   `FoxLoginClient`, `FoxLoginAdminClient` (also its Management API base) and

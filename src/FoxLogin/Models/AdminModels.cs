@@ -4,7 +4,7 @@ using System.Text.Json.Serialization;
 
 namespace FoxLogin.Models;
 
-/// <summary>The answer of <see cref="FoxLoginAdminClient.BatchUsersAsync"/>.</summary>
+/// <summary>The answer of <see cref="FoxLogin.Server.FoxLoginServer.BatchUsersAsync"/>.</summary>
 public sealed record UserBatch
 {
     [JsonPropertyName("data")]
@@ -82,7 +82,7 @@ public sealed record UserInvitation
     public string? UserId { get; init; }
 }
 
-/// <summary>One address of <see cref="FoxLoginAdminClient.BulkInvitationsAsync"/>.</summary>
+/// <summary>One address of <see cref="FoxLogin.Server.FoxLoginServer.BulkInvitationsAsync"/>.</summary>
 public sealed record BulkInvitationItem
 {
     [JsonPropertyName("email")]
@@ -123,7 +123,7 @@ public sealed record BulkInvitationsResult
     public int Failed { get; init; }
 }
 
-/// <summary>A page of <see cref="FoxLoginAdminClient.ListInvitationsAsync"/>, newest first.</summary>
+/// <summary>A page of <see cref="FoxLogin.Server.FoxLoginServer.ListInvitationsAsync"/>, newest first.</summary>
 public sealed record InvitationList
 {
     [JsonPropertyName("data")]

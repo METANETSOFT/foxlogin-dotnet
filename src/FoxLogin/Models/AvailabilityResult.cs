@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 namespace FoxLogin.Models;
 
 /// <summary>
-/// Answer of <see cref="FoxLoginClient.CheckAvailabilityAsync"/>: <see cref="Value"/> is the
+/// Answer of <see cref="FoxLogin.Frontend.FoxLoginFrontend.CheckAvailabilityAsync"/>: <see cref="Value"/> is the
 /// normalised value (e.g. the E.164 phone number) and <see cref="Available"/> whether it is free.
 /// </summary>
 public sealed record AvailabilityResult

@@ -103,7 +103,7 @@ public sealed record SignInMethods
 
     /// <summary>
     /// People may sign in with their username instead of their email (pass it to
-    /// <see cref="FoxLoginClient.SignInWithIdentifierAsync"/>). False on older servers.
+    /// <see cref="FoxLogin.Frontend.FoxLoginFrontend.SignInWithIdentifierAsync"/>). False on older servers.
     /// </summary>
     [JsonPropertyName("username")]
     public bool Username { get; init; }

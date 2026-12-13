@@ -13,6 +13,61 @@ Targets `net8.0`. Ed25519 verification is provided by `NSec.Cryptography` (bundl
 natively, no system package required) and ML-DSA-44 verification by `BouncyCastle.Cryptography`
 (managed code). This is a pre-release: `dotnet add package FoxLogin --prerelease`.
 
+## Two entry points: frontend and server
+
+The namespace you import says which side the code is for:
+
+| Namespace | Runs in | Key | What it has |
+|---|---|---|---|
+| `FoxLogin.Frontend` | app (desktop, MAUI, Blazor, …) | publishable `pk_live_…` | `FoxLoginFrontend`: configuration, sign-up (one call or in steps), password and email-code sign-in, password reset, the second sign-in step with a code (`VerifyMfaAsync`), tokens and refresh, profile, sign-out, availability / IP checks, discovery (`RequestAsync`) |
+| `FoxLogin.Frontend.<Feature>` | app | publishable | one feature each, as extension methods on `FoxLoginFrontend` (below) |
+| `FoxLogin.Server` | your backend only | secret `sk_live_…` / org `fk_live_…` | `FoxLoginServer` (Management API), `FoxLoginTokens.VerifyAsync` (token verification) |
+
+Each feature is a static class of extension methods in its own namespace. Add the `using` only
+for the ones the app calls; an app published with trimming (`PublishTrimmed`) keeps only the
+types it reaches, so unused features are not in the output:
+
+| Namespace | Extension methods |
+|---|---|
+| `FoxLogin.Frontend.Social` | `GoogleSignInUrl`, `OAuthSignInUrl` (Google, Microsoft, GitHub, Apple), `HandleRedirectAsync` (social returns only), `ExchangeGoogleCodeAsync`, `CompleteGoogleSignUpAsync` |
+| `FoxLogin.Frontend.MagicLink` | `SendMagicLinkAsync`, `HandleMagicLinkRedirectAsync`, `SignInWithMagicLinkAsync` |
+| `FoxLogin.Frontend.Passkeys` | `StartPasskeySignInAsync`, `FinishPasskeySignInAsync`, `StartPasskeyRegistrationAsync`, `FinishPasskeyRegistrationAsync`, `ListPasskeysAsync`, `RenamePasskeyAsync`, `DeletePasskeyAsync`, `StartPasskeyMfaAsync`, `FinishPasskeyMfaAsync` |
+| `FoxLogin.Frontend.Mfa` | `SetupTotpAsync`, `EnableTotpAsync`, `DisableTotpAsync`, `SendMfaSmsCodeAsync`, `SetupSmsMfaAsync`, `EnableSmsMfaAsync`, `SendSmsMfaCodeAsync`, `RemoveSmsMfaAsync`, `StepUpAsync` |
+| `FoxLogin.Frontend.Sms` | `SendSmsCodeAsync`, `SignInWithSmsAsync` |
+| `FoxLogin.Frontend.Hosted` | `FoxLoginHosted.CreatePkce()`, `HostedSignInUrl`, `HandleHostedRedirectAsync`, `ExchangeHostedCodeAsync`, `HostedSignOutUrlAsync` |
+| `FoxLogin.Frontend.Invitations` | `LookupInvitationAsync`, `AcceptInvitationAsync` |
+
+```csharp
+// App
+using FoxLogin;                   // options, errors
+using FoxLogin.Frontend;          // FoxLoginFrontend
+using FoxLogin.Frontend.Social;   // only if you use social sign-in
+
+var fox = new FoxLoginFrontend(new FoxLoginClientOptions { PublishableKey = "pk_live_eu_…" });
+await fox.SignInWithIdentifierAsync(identifier, password);
+var url = fox.OAuthSignInUrl("github", "https://your.app/auth/callback", state);
+// on the callback page:
+var result = await fox.HandleRedirectAsync(callbackUrl, state);
+```
+
+```csharp
+// Backend
+using FoxLogin;
+using FoxLogin.Server;
+
+var claims = await FoxLoginTokens.VerifyAsync(bearer, new VerifyOptions { ApplicationId = "app_…" });
+var server = new FoxLoginServer(new FoxLoginAdminClientOptions { SecretKey = secretKey });
+var user = await server.GetUserAsync("app_…", claims.Sub);
+```
+
+`FoxLoginClient` (namespace `FoxLogin`) remains: it is `FoxLoginFrontend` with every feature
+as an instance method (`fox.ListPasskeysAsync()` instead of `using FoxLogin.Frontend.Passkeys;`
+plus the extension), and its `HandleRedirectAsync` handles both social returns and magic links.
+The examples below use it. `FoxLoginAdminClient` remains too, as a subclass of `FoxLoginServer`
+with the same API, and `FoxLoginTokenVerifier.VerifyTokenAsync` is what `FoxLoginTokens.VerifyAsync`
+calls. Trimming note: the SDK still uses reflection-based `System.Text.Json`, so a trimmed app
+must set `JsonSerializerIsReflectionEnabledByDefault` to `true` (and keep the model types).
+
 ## Client quick start (end users — publishable key)
 
 ```csharp

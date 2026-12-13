@@ -119,7 +119,7 @@ public static class FoxLoginTokenVerifier
     /// Before a sensitive action: throws <see cref="FoxLoginError"/> with code
     /// <c>step_up_required</c> (status 403) and <c>Details["factor"]</c> <c>password</c> or
     /// <c>mfa</c> unless the verified claims show a recent and strong enough authentication. Send
-    /// it to the client, which calls <see cref="FoxLoginClient.StepUpAsync"/> and sends the
+    /// it to the client, which calls <see cref="FoxLogin.Frontend.Mfa.FoxLoginMfa.StepUpAsync"/> and sends the
     /// request again with the fresh token. A token without <c>auth_time</c> is not fresh.
     /// </summary>
     public static void RequireFreshAuth(SessionClaims claims, FreshAuthOptions options)

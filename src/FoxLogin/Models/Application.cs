@@ -70,7 +70,7 @@ public sealed record ApplicationSignInSettings
     public bool Username { get; init; }
 }
 
-/// <summary>The answer of <see cref="FoxLogin.FoxLoginAdminClient.VerifyTokenAsync"/>.</summary>
+/// <summary>The answer of <see cref="FoxLogin.Server.FoxLoginServer.VerifyTokenAsync"/>.</summary>
 public sealed record TokenVerification
 {
     /// <summary>Always true: an invalid token is an error (status 401).</summary>
@@ -85,7 +85,7 @@ public sealed record TokenVerification
     public SessionClaims Claims { get; init; } = new();
 }
 
-/// <summary>The answer of <see cref="FoxLogin.FoxLoginAdminClient.CreateClaimLinkAsync"/>.</summary>
+/// <summary>The answer of <see cref="FoxLogin.Server.FoxLoginServer.CreateClaimLinkAsync"/>.</summary>
 public sealed record ClaimLink
 {
     /// <summary>The page a person opens to claim the organization.</summary>
