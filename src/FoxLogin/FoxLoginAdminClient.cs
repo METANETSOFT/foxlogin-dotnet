@@ -142,9 +142,11 @@ public sealed class FoxLoginAdminClient
         }
 
         _key = key;
-        _base = (options.BaseUrl ?? DiscoveryDefaults.ManagementApi).TrimEnd('/');
+        // Explicit BaseUrl / DiscoveryUrl win; then FOXLOGIN_BASE_URL; then the built-in host.
+        var env = FoxLoginEnvironment.BaseUrlUnless(options.GetEnvironmentVariable, options.BaseUrl, options.DiscoveryUrl);
+        _base = (options.BaseUrl ?? env ?? DiscoveryDefaults.ManagementApi).TrimEnd('/');
         _httpClient = options.HttpClient ?? new HttpClient();
-        var policy = new HostPolicy(options.AllowedHosts, new[] { options.BaseUrl, options.DiscoveryUrl });
+        var policy = new HostPolicy(options.AllowedHosts, new[] { options.BaseUrl, options.DiscoveryUrl, env });
         _discovery = new Discovery(DiscoveryDefaults.DocumentUrl(options.DiscoveryUrl ?? _base), _httpClient, policy, store: null, options.Clock);
     }
 

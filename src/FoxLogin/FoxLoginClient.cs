@@ -91,9 +91,12 @@ public sealed partial class FoxLoginClient
         _entryRegion = entry.Success ? entry.Groups[1].Value.ToUpperInvariant() : "";
 
         _explicitBase = !string.IsNullOrWhiteSpace(options.BaseUrl);
+        // FOXLOGIN_BASE_URL names the deployment root: the document is read there and the region
+        // hosts come from the document (it is not used as the entry host). Explicit options win.
+        var env = FoxLoginEnvironment.BaseUrlUnless(options.GetEnvironmentVariable, options.BaseUrl, options.DiscoveryUrl);
         var policy = new HostPolicy(options.AllowedHosts,
-            new[] { options.BaseUrl, options.DiscoveryUrl }.Concat(_hostOverrides.Values));
-        _discovery = new Discovery(DiscoveryDefaults.DocumentUrl(options.DiscoveryUrl ?? BaseUrl), _httpClient, policy, _store, options.Clock);
+            new[] { options.BaseUrl, options.DiscoveryUrl, env }.Concat(_hostOverrides.Values));
+        _discovery = new Discovery(DiscoveryDefaults.DocumentUrl(options.DiscoveryUrl ?? env ?? BaseUrl), _httpClient, policy, _store, options.Clock);
 
         _loaded = LoadAsync();
     }

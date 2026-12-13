@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- `FOXLOGIN_BASE_URL` environment variable: the deployment root (e.g.
+  `https://api-staging.foxlogin.app`) where the discovery document is read, for
+  `FoxLoginClient`, `FoxLoginAdminClient` (also its Management API base) and
+  `FoxLoginTokenVerifier`. Explicit `BaseUrl` / `DiscoveryUrl` options win; then the variable;
+  then the built-in hosts. `FoxLoginEnvironment.BaseUrl()` returns the normalized value.
+
 The rest of SDK contract 0.11.
 
 - `FoxLoginClient.SignInWithIdentifierAsync(identifier, password)`: sends

@@ -481,10 +481,18 @@ later or a path the server moves is followed without a new SDK release.
   `RegionHosts`). `http://` is accepted only for `localhost` / `127.0.0.1`, and only when you
   name such a host yourself. A document that fails this check is ignored and the previous copy
   kept.
+- **`FOXLOGIN_BASE_URL` (staging, self-hosting).** Set this environment variable to the
+  deployment root, e.g. `FOXLOGIN_BASE_URL=https://api-staging.foxlogin.app`, and every client
+  (`FoxLoginClient`, `FoxLoginAdminClient`, `FoxLoginTokenVerifier`) reads the discovery document
+  there and uses its region hosts, management API and key sets, with no code change. The value is
+  trimmed, trailing `/` removed, and an empty value counts as unset; its host is trusted like an
+  option you set. The client does not use it as its entry host: region hosts come from the
+  document. An explicit `BaseUrl` or `DiscoveryUrl` option wins over the variable
+  (`FoxLoginEnvironment.BaseUrl()` returns the value the SDK sees).
 
 | Option | Where | What it does |
 |---|---|---|
-| `DiscoveryUrl` | client, admin, `VerifyOptions` | Document to read: a full URL, or a base the path is added to. Default: `BaseUrl` (admin, client) or `https://api.foxlogin.app`. |
+| `DiscoveryUrl` | client, admin, `VerifyOptions` | Document to read: a full URL, or a base the path is added to. Default: `BaseUrl` (admin, client), else `FOXLOGIN_BASE_URL`, else the entry region host (client) or `https://api.foxlogin.app`. |
 | `AllowedHosts` | client, admin, `VerifyOptions` | Extra hosts (`login.example.com`, also its subdomains) a document may name, for a deployment on your own domain. |
 | `BaseUrl` | client | Entry host. Set it and the client starts there (and reads the document there). |
 | `BaseUrl` | admin | Management API used when no document is available; the document's `management_api` wins. |

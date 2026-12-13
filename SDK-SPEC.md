@@ -16,6 +16,15 @@ overrides it). Client SDKs may also ask the host of the publishable key's region
 (`https://<region>.auth.foxlogin.app/.well-known/foxlogin-configuration`): every host serves the
 same document.
 
+**`FOXLOGIN_BASE_URL` environment variable.** Every SDK that runs where environment variables
+exist reads `FOXLOGIN_BASE_URL` (trimmed; empty means unset; trailing `/` removed). It names
+the deployment root where the discovery document is served (e.g.
+`https://api-staging.foxlogin.app`): the client reads the document there and takes region
+hosts from it, the admin client uses it as the Management API base, and token verification
+reads the document's issuer and key sets from it. Its host is trusted by the host check.
+Precedence: explicit `baseUrl` / `discoveryUrl` option > `FOXLOGIN_BASE_URL` > built-in hosts.
+Platforms without a process environment (browsers, mobile apps) skip it.
+
 **Cache.** Fetch on first use, not at import. Keep the document in memory, and on disk or in
 storage where the SDK already persists something. Use it for `max-age` of `Cache-Control`
 (300 s); after that serve calls from the copy you have and refresh in the background with

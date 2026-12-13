@@ -19,7 +19,7 @@ public sealed class VerifyOptions
 
     /// <summary>
     /// Where the discovery document is read (<c>/.well-known/foxlogin-configuration</c>): a full
-    /// URL, or a base host the path is added to. Default: <c>https://api.foxlogin.app</c>. Its host is trusted
+    /// URL, or a base host the path is added to. Default: the <c>FOXLOGIN_BASE_URL</c> environment variable, else <c>https://api.foxlogin.app</c>. Its host is trusted
     /// for the host check.
     /// </summary>
     public string? DiscoveryUrl { get; init; }
@@ -34,6 +34,9 @@ public sealed class VerifyOptions
 
     /// <summary>The clock of the discovery cache (tests).</summary>
     internal Func<DateTimeOffset>? Clock { get; init; }
+
+    /// <summary>Reads an environment variable (tests); default <see cref="Environment.GetEnvironmentVariable(string)"/>.</summary>
+    internal Func<string, string?>? GetEnvironmentVariable { get; init; }
 
     /// <summary>Reject tokens of other applications.</summary>
     public string? ApplicationId { get; init; }

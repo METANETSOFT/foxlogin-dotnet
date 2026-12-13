@@ -22,7 +22,7 @@ public sealed class FoxLoginClientOptions
 
     /// <summary>
     /// Where the discovery document is read (<c>/.well-known/foxlogin-configuration</c>): a full
-    /// URL, or a base host the path is added to. Default: the entry host (the region of the publishable key, or <see cref="BaseUrl"/>). Its host is trusted
+    /// URL, or a base host the path is added to. Default: <see cref="BaseUrl"/>, else the <c>FOXLOGIN_BASE_URL</c> environment variable (the deployment root, e.g. <c>https://api-staging.foxlogin.app</c>; region hosts then come from the document), else the host of the publishable key's region. Its host is trusted
     /// for the host check.
     /// </summary>
     public string? DiscoveryUrl { get; init; }
@@ -37,6 +37,9 @@ public sealed class FoxLoginClientOptions
 
     /// <summary>The clock of the discovery cache (tests).</summary>
     internal Func<DateTimeOffset>? Clock { get; init; }
+
+    /// <summary>Reads an environment variable (tests); default <see cref="Environment.GetEnvironmentVariable(string)"/>.</summary>
+    internal Func<string, string?>? GetEnvironmentVariable { get; init; }
 
     /// <summary>Where the session (and the discovery document) is kept. Memory by default.</summary>
     public ISessionStore? SessionStore { get; init; }

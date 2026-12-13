@@ -301,11 +301,13 @@ public static class FoxLoginTokenVerifier
     /// <summary>One discovery cache per document URL, allowed hosts and HTTP client.</summary>
     internal static Discovery DiscoveryFor(VerifyOptions options)
     {
-        var url = DiscoveryDefaults.DocumentUrl(options.DiscoveryUrl ?? DiscoveryDefaults.ManagementApi);
+        // Explicit DiscoveryUrl wins; then FOXLOGIN_BASE_URL; then the built-in host.
+        var env = FoxLoginEnvironment.BaseUrlUnless(options.GetEnvironmentVariable, options.DiscoveryUrl);
+        var url = DiscoveryDefaults.DocumentUrl(options.DiscoveryUrl ?? env ?? DiscoveryDefaults.ManagementApi);
         var http = options.HttpClient ?? SharedHttpClient;
         var allowed = options.AllowedHosts ?? Array.Empty<string>();
         var cacheKey = url + "|" + string.Join(",", allowed) + "|" + System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(http);
-        return Discoveries.GetOrAdd(cacheKey, _ => new Discovery(url, http, new HostPolicy(allowed, new[] { options.DiscoveryUrl }), store: null, options.Clock));
+        return Discoveries.GetOrAdd(cacheKey, _ => new Discovery(url, http, new HostPolicy(allowed, new[] { options.DiscoveryUrl, env }), store: null, options.Clock));
     }
 
     /// <summary>

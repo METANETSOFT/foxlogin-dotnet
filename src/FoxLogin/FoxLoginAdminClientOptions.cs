@@ -19,7 +19,7 @@ public sealed class FoxLoginAdminClientOptions
     /// </summary>
     public string? SecretKey { get; init; }
 
-    /// <summary>The Management API host before the discovery document is read (tests, self-hosting); trusted for the host check. Default <c>https://api.foxlogin.app</c>.</summary>
+    /// <summary>The Management API host before the discovery document is read (tests, self-hosting); trusted for the host check. Default: the <c>FOXLOGIN_BASE_URL</c> environment variable when set (and no <see cref="DiscoveryUrl"/>), else <c>https://api.foxlogin.app</c>.</summary>
     public string? BaseUrl { get; init; }
 
     /// <summary>
@@ -39,6 +39,9 @@ public sealed class FoxLoginAdminClientOptions
 
     /// <summary>The clock of the discovery cache (tests).</summary>
     internal Func<DateTimeOffset>? Clock { get; init; }
+
+    /// <summary>Reads an environment variable (tests); default <see cref="Environment.GetEnvironmentVariable(string)"/>.</summary>
+    internal Func<string, string?>? GetEnvironmentVariable { get; init; }
 
     public HttpClient? HttpClient { get; init; }
 }

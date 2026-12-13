@@ -135,6 +135,43 @@ public sealed class DiscoveryDocument
     }
 }
 
+/// <summary>
+/// The <c>FOXLOGIN_BASE_URL</c> environment variable: the deployment's root, where the discovery
+/// document is served (e.g. <c>https://api-staging.foxlogin.app</c>). Used when no explicit
+/// <c>BaseUrl</c> / <c>DiscoveryUrl</c> option is given; explicit options win, then this variable,
+/// then the built-in hosts.
+/// </summary>
+public static class FoxLoginEnvironment
+{
+    /// <summary>The name of the variable.</summary>
+    public const string BaseUrlVariable = "FOXLOGIN_BASE_URL";
+
+    /// <summary>
+    /// The variable's value, trimmed and without trailing slashes; null when unset or empty.
+    /// </summary>
+    public static string? BaseUrl() => BaseUrl(null);
+
+    internal static string? BaseUrl(Func<string, string?>? getVariable)
+    {
+        string? v;
+        try
+        {
+            v = getVariable is null ? Environment.GetEnvironmentVariable(BaseUrlVariable) : getVariable(BaseUrlVariable);
+        }
+        catch (System.Security.SecurityException)
+        {
+            return null;
+        }
+        if (string.IsNullOrWhiteSpace(v)) return null;
+        var u = v.Trim().TrimEnd('/');
+        return u.Length == 0 ? null : u;
+    }
+
+    /// <summary>The variable, unless the caller gave one of the explicit options.</summary>
+    internal static string? BaseUrlUnless(Func<string, string?>? getVariable, params string?[] explicitOptions) =>
+        explicitOptions.Any(o => !string.IsNullOrWhiteSpace(o)) ? null : BaseUrl(getVariable);
+}
+
 internal static class DiscoveryDefaults
 {
     public const string Issuer = "https://api.foxlogin.app";
