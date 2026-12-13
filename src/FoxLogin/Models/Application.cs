@@ -50,10 +50,45 @@ public sealed record Application
     /// </summary>
     [JsonPropertyName("token_alg")]
     public string? TokenAlg { get; init; }
+
+    /// <summary>Sign-in settings (<c>sign_in.username</c>). Null on older servers.</summary>
+    [JsonPropertyName("sign_in")]
+    public ApplicationSignInSettings? SignIn { get; init; }
 }
 
 public sealed record ApplicationList
 {
     [JsonPropertyName("data")]
     public List<Application> Data { get; init; } = new();
+}
+
+/// <summary>The settings of the application's sign-in that <c>sign_in</c> carries. Null on older servers.</summary>
+public sealed record ApplicationSignInSettings
+{
+    /// <summary>People may sign in with their username instead of their email.</summary>
+    [JsonPropertyName("username")]
+    public bool Username { get; init; }
+}
+
+/// <summary>The answer of <see cref="FoxLogin.FoxLoginAdminClient.VerifyTokenAsync"/>.</summary>
+public sealed record TokenVerification
+{
+    /// <summary>Always true: an invalid token is an error (status 401).</summary>
+    [JsonPropertyName("valid")]
+    public bool Valid { get; init; }
+
+    /// <summary>The token's algorithm: <c>EdDSA</c> or <c>ML-DSA-44</c>.</summary>
+    [JsonPropertyName("alg")]
+    public string Alg { get; init; } = "";
+
+    [JsonPropertyName("claims")]
+    public SessionClaims Claims { get; init; } = new();
+}
+
+/// <summary>The answer of <see cref="FoxLogin.FoxLoginAdminClient.CreateClaimLinkAsync"/>.</summary>
+public sealed record ClaimLink
+{
+    /// <summary>The page a person opens to claim the organization.</summary>
+    [JsonPropertyName("claim_url")]
+    public string ClaimUrl { get; init; } = "";
 }

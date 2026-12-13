@@ -1,5 +1,28 @@
 # Changelog
 
+## Unreleased
+
+The rest of SDK contract 0.11.
+
+- `FoxLoginClient.SignInWithIdentifierAsync(identifier, password)`: sends
+  `{identifier, password}`; the identifier is the email, or the username when the application's
+  `sign_in.username` is on. The region is found with `POST /v1/client/locate` by `{username}`
+  (an identifier with `@` is located as an email). `SignInAsync(email, password)` is unchanged.
+- `AppConfig.SignIn.Username` (`sign_in.username` of `GET /v1/client/app`).
+- `FoxLoginAdminClient.VerifyTokenAsync(appId, token)`: `POST /v1/applications/{appId}/tokens/verify`
+  (scope `users:read`), returns `TokenVerification` (`Valid`, `Alg`, `Claims`). Server only, a
+  fallback for platforms that cannot verify an algorithm locally; `FoxLoginTokenVerifier` stays
+  the default.
+- `CreateApplicationRequest.TokenAlg` (`EdDSA` or `ML-DSA-44`), sent only when set.
+- `FoxLoginAdminClient.UpdateApplicationAsync(appId, UpdateApplicationRequest)`:
+  `PATCH /v1/applications/{appId}`, with `SignIn.Username`. `Application.SignIn` is read back.
+- `FoxLoginAdminClient.CreateClaimLinkAsync()`: `POST /v1/claim-link` (organization key), returns
+  `ClaimLink.ClaimUrl`.
+- New error codes pass through as `FoxLoginError.Code`: `required_after_users`,
+  `username_field_off`, `secret_key_in_browser`, `already_claimed`, `not_agent_account`,
+  `claim_not_found`, `agent_sign_ups_closed`.
+- README: an AI agent can start with the MCP server at `https://api.foxlogin.app/mcp`.
+
 ## 0.11.0-beta.1 — 2026-12-12
 
 Pre-release. SDK contract 0.11: hosts and paths come from the discovery document.

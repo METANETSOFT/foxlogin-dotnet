@@ -100,6 +100,13 @@ public sealed record SignInMethods
     /// <summary>Magic links are on (false on older servers).</summary>
     [JsonPropertyName("magic_link")]
     public bool MagicLink { get; init; }
+
+    /// <summary>
+    /// People may sign in with their username instead of their email (pass it to
+    /// <see cref="FoxLoginClient.SignInWithIdentifierAsync"/>). False on older servers.
+    /// </summary>
+    [JsonPropertyName("username")]
+    public bool Username { get; init; }
 }
 
 public sealed record AppProviders

@@ -52,6 +52,17 @@ configured, or `IsMfaRequired == true` (with `MfaToken` set) when the user has a
 nothing is stored until `VerifyMfaAsync` succeeds. `Factors` lists the second factors the user
 has (`totp`, `sms`, `passkey`) when the server sends them.
 
+When the application turns `sign_in.username` on (`(await fox.GetAppConfigAsync()).SignIn.Username`),
+people may sign in with their username instead of their email:
+
+```csharp
+var r = await fox.SignInWithIdentifierAsync("ayse_k", "secret"); // or an email address
+```
+
+The SDK finds the account's region by the username (an identifier with `@` is located as an
+email) and sends `{identifier, password}`. A wrong or unknown username answers like a wrong
+password (`401 invalid_credentials`). `SignInAsync(email, password)` keeps working.
+
 Passwordless sign-in and password reset are also available:
 
 ```csharp
@@ -347,7 +358,24 @@ var org = new FoxLoginAdminClient(new FoxLoginAdminClientOptions
 {
     ApiKey = Environment.GetEnvironmentVariable("FOXLOGIN_API_KEY"),
 });
-var app = await org.CreateApplicationAsync(new CreateApplicationRequest { Name = "My App", Region = "EU" });
+var app = await org.CreateApplicationAsync(new CreateApplicationRequest
+{
+    Name = "My App",
+    Region = "EU",
+    TokenAlg = "ML-DSA-44", // optional: EdDSA (default) or ML-DSA-44
+});
+
+// Let people sign in with their username (needs the username user field on, else 400 username_field_off)
+await org.UpdateApplicationAsync(app.Id, new UpdateApplicationRequest { SignIn = new UpdateSignInSettings { Username = true } });
+```
+
+**AI agents.** An agent can open a Fox Login account by itself: it starts with the MCP server at
+`https://api.foxlogin.app/mcp` (tool `create_account`, no key needed). With the organization API
+key it gets there, `CreateClaimLinkAsync()` returns a link (`ClaimUrl`) a person opens to claim the
+organization (`409 already_claimed`, `404 not_agent_account`):
+
+```csharp
+var link = await org.CreateClaimLinkAsync(); // link.ClaimUrl
 ```
 
 Keep both keys on your server. Never ship them to a browser or app.
@@ -355,6 +383,11 @@ Keep both keys on your server. Never ship them to a browser or app.
 ### More of the management API
 
 ```csharp
+// Server-side token check by Fox Login: only a fallback for platforms that cannot verify an
+// algorithm locally. FoxLoginTokenVerifier stays the default. Never from a browser or an app
+// (403 secret_key_in_browser); it does not check session revocation.
+var check = await admin.VerifyTokenAsync("app_123", accessToken); // check.Alg, check.Claims
+
 var batch = await admin.BatchUsersAsync("app_123", new[] { "usr_1", "usr_2" }); // batch.Data, batch.NotFound
 await admin.ListUserPasskeysAsync("app_123", "usr_1");
 await admin.DeleteUserPasskeyAsync("app_123", "usr_1", "pk_1");
@@ -515,7 +548,8 @@ dotnet test
 
 This SDK implements the client parts of [Fox Login's cross-SDK contract](SDK-SPEC.md) at
 version 0.11 (0.10 plus discovery: hosts, paths and key sets from
-`/.well-known/foxlogin-configuration`).
+`/.well-known/foxlogin-configuration`; sign-in by username, `VerifyTokenAsync`,
+`UpdateApplicationAsync`, `token_alg` on create and `CreateClaimLinkAsync`).
 
 ## License
 

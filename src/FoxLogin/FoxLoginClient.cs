@@ -320,6 +320,41 @@ public sealed partial class FoxLoginClient
         return host;
     }
 
+    /// <summary>The region host of the user with this username (contract 0.11), cached per username.</summary>
+    private async Task<string> HostForUsernameAsync(string username, CancellationToken cancellationToken)
+    {
+        var key = "username:" + (username ?? "").Trim().ToLowerInvariant();
+        if (_emailHosts.TryGetValue(key, out var known)) return known;
+
+        LocateResponse? located;
+        try
+        {
+            located = await CallAsync<LocateResponse>("client.locate", new { username }, cancellationToken).ConfigureAwait(false);
+        }
+        catch (FoxLoginError e) when (e.Code is not ("rate_limited" or "invalid_publishable_key"))
+        {
+            return EntryHost();
+        }
+        if (located is null || string.IsNullOrEmpty(located.Host)) return EntryHost();
+
+        var host = _hostOverrides.TryGetValue(located.Region.ToUpperInvariant(), out var overridden) ? overridden : located.Host.TrimEnd('/');
+        _emailHosts[key] = host;
+        return host;
+    }
+
+    /// <summary>
+    /// The region host for a sign-in identifier: an address with <c>@</c> is located as an email;
+    /// otherwise, when the application has <c>sign_in.username</c> on, as a username; else the entry host.
+    /// </summary>
+    private async Task<string> HostForIdentifierAsync(string identifier, CancellationToken cancellationToken)
+    {
+        if ((identifier ?? "").Contains('@')) return await HostForEmailAsync(identifier!, cancellationToken).ConfigureAwait(false);
+        var config = await TryGetAppConfigAsync(cancellationToken).ConfigureAwait(false);
+        return config?.SignIn.Username == true
+            ? await HostForUsernameAsync(identifier!, cancellationToken).ConfigureAwait(false)
+            : EntryHost();
+    }
+
     /// <summary>
     /// Host of the region the signed-in account lives in: every call after sign-in (refresh,
     /// sign-out, profile, password, sessions, MFA, step-up, passkeys, SMS) goes there, whichever
@@ -762,6 +797,15 @@ public sealed partial class FoxLoginClient
     /// <summary>Signs in with email and password at the region that stores the address.</summary>
     public async Task<SignInResult> SignInAsync(string email, string password, CancellationToken cancellationToken = default) =>
         await CompleteSignInAsync("client.sign_in", new { email, password }, cancellationToken, await HostForEmailAsync(email, cancellationToken).ConfigureAwait(false)).ConfigureAwait(false);
+
+    /// <summary>
+    /// Signs in with an identifier and a password (contract 0.11; body <c>{identifier, password}</c>).
+    /// <paramref name="identifier"/> is the email, or the username when the application's
+    /// <see cref="SignInMethods.Username"/> is on. A wrong or unknown username answers like a wrong
+    /// password (<c>401 invalid_credentials</c>). <see cref="SignInAsync"/> with an email keeps working.
+    /// </summary>
+    public async Task<SignInResult> SignInWithIdentifierAsync(string identifier, string password, CancellationToken cancellationToken = default) =>
+        await CompleteSignInAsync("client.sign_in", new { identifier, password }, cancellationToken, await HostForIdentifierAsync(identifier, cancellationToken).ConfigureAwait(false)).ConfigureAwait(false);
 
     /// <summary>Emails a sign-in code. Always resolves to <c>code_sent</c>.</summary>
     public async Task<StatusResult> SendSignInCodeAsync(string email, CancellationToken cancellationToken = default)

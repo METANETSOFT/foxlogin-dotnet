@@ -18,6 +18,28 @@ public sealed record CreateApplicationRequest
     public string? Sector { get; init; }
     public List<string>? UserCountries { get; init; }
     public CountryRestriction? CountryRestriction { get; init; }
+
+    /// <summary>The signature algorithm of the application's session tokens: <c>EdDSA</c> (the server's default when null) or <c>ML-DSA-44</c>.</summary>
+    public string? TokenAlg { get; init; }
+}
+
+/// <summary>The payload of <see cref="FoxLoginAdminClient.UpdateApplicationAsync"/>. Null leaves a value as it is.</summary>
+public sealed record UpdateApplicationRequest
+{
+    public string? Name { get; init; }
+
+    /// <summary>Sign-in settings to change.</summary>
+    public UpdateSignInSettings? SignIn { get; init; }
+}
+
+/// <summary>The <c>sign_in</c> settings of <see cref="UpdateApplicationRequest"/>. Null leaves a value as it is.</summary>
+public sealed record UpdateSignInSettings
+{
+    /// <summary>
+    /// Lets people sign in with their username instead of their email. Needs the <c>username</c>
+    /// user field on (<c>400 username_field_off</c> otherwise).
+    /// </summary>
+    public bool? Username { get; init; }
 }
 
 public sealed record CreateUserRequest
@@ -174,14 +196,15 @@ public sealed class FoxLoginAdminClient
 
     public async Task<Application> CreateApplicationAsync(CreateApplicationRequest input, CancellationToken cancellationToken = default)
     {
-        var body = new
+        var body = new Dictionary<string, object?>
         {
-            name = input.Name,
-            region = input.Region,
-            sector = input.Sector,
-            user_countries = input.UserCountries ?? new List<string>(),
-            country_restriction = input.CountryRestriction,
+            ["name"] = input.Name,
+            ["region"] = input.Region,
+            ["sector"] = input.Sector,
+            ["user_countries"] = input.UserCountries ?? new List<string>(),
+            ["country_restriction"] = input.CountryRestriction,
         };
+        if (input.TokenAlg is not null) body["token_alg"] = input.TokenAlg;
         return await CallAsync<Application>("applications.create", null, null, body, cancellationToken).ConfigureAwait(false)
             ?? throw new FoxLoginError(0, "empty_response", "The server returned an empty response.");
     }
@@ -197,6 +220,48 @@ public sealed class FoxLoginAdminClient
         return await CallAsync<Application>("applications.get", P(("app_id", appId)), null, null, cancellationToken).ConfigureAwait(false)
             ?? throw new FoxLoginError(0, "empty_response", "The server returned an empty response.");
     }
+
+    /// <summary>
+    /// Changes an application's settings (<c>PATCH /v1/applications/{appId}</c>); only the values
+    /// set in <paramref name="input"/> are sent. Turning <see cref="UpdateSignInSettings.Username"/>
+    /// on needs the <c>username</c> user field on (<c>400 username_field_off</c> otherwise).
+    /// </summary>
+    public async Task<Application> UpdateApplicationAsync(string appId, UpdateApplicationRequest input, CancellationToken cancellationToken = default)
+    {
+        if (input is null) throw new ArgumentNullException(nameof(input));
+        var body = new Dictionary<string, object?>();
+        if (input.Name is not null) body["name"] = input.Name;
+        if (input.SignIn is { } signIn)
+        {
+            var settings = new Dictionary<string, object?>();
+            if (signIn.Username is not null) settings["username"] = signIn.Username;
+            body["sign_in"] = settings;
+        }
+        return await CallAsync<Application>("applications.update", P(("app_id", appId)), null, body, cancellationToken).ConfigureAwait(false)
+            ?? throw EmptyResponse();
+    }
+
+    /// <summary>
+    /// Asks Fox Login to verify a session token (<c>POST /v1/applications/{appId}/tokens/verify</c>,
+    /// scope <c>users:read</c>). A fallback for platforms that cannot verify an algorithm locally:
+    /// <see cref="FoxLoginTokenVerifier"/> stays the default and needs no call. Server only: the
+    /// request is refused with <c>403 secret_key_in_browser</c> when it carries <c>Origin</c> or
+    /// <c>Sec-Fetch-Site</c>, so never call it from a browser or an app. An invalid token throws
+    /// <see cref="FoxLoginError"/> with status 401. Like local verification it does not check
+    /// whether the session was revoked.
+    /// </summary>
+    public async Task<TokenVerification> VerifyTokenAsync(string appId, string token, CancellationToken cancellationToken = default) =>
+        await CallAsync<TokenVerification>("applications.tokens.verify", P(("app_id", appId)), null, new { token }, cancellationToken).ConfigureAwait(false)
+        ?? throw EmptyResponse();
+
+    /// <summary>
+    /// For an organization an AI agent opened over MCP: a link a person opens to claim it
+    /// (<c>POST /v1/claim-link</c>). Organization API key (<c>fk_live_…</c>) only. Errors
+    /// <c>409 already_claimed</c> and <c>404 not_agent_account</c>.
+    /// </summary>
+    public async Task<ClaimLink> CreateClaimLinkAsync(CancellationToken cancellationToken = default) =>
+        await CallAsync<ClaimLink>("organization.claim_link", null, null, new { }, cancellationToken).ConfigureAwait(false)
+        ?? throw EmptyResponse();
 
     public async Task<User> CreateUserAsync(string appId, CreateUserRequest input, CancellationToken cancellationToken = default)
     {
