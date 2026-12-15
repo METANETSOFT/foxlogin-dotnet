@@ -560,58 +560,53 @@ await admin.SetLabelsAsync("app_123", userId, new Labels { ["store"] = choice })
 // The next session token carries it (claims.Labels).
 ```
 
-### ASP.NET Core middleware
+### ASP.NET Core: `FoxLogin.AspNetCore`
+
+A separate package. `FoxLogin` itself does not reference ASP.NET Core, so console apps, workers
+and MAUI clients that only install `FoxLogin` never build or ship any of it.
+
+```bash
+dotnet add package FoxLogin.AspNetCore --prerelease
+```
+
+It adds an authentication handler that reads the access token from `Authorization: Bearer …`,
+else from the `foxlogin_token` cookie, verifies it, and signs the user in. Without a valid token
+the answer is `401` with `{"error": {"code": "signed_out" | "invalid_token" | "wrong_application", "message": …}}`
+(`403 requirements_pending` for a restricted token); a failed requirement answers `403`
+(`forbidden`, or `step_up_required` for a fresh sign-in check), the same answers as the other
+Fox Login SDKs.
 
 ```csharp
-// FoxLoginAuthMiddleware.cs
 using FoxLogin;
+using FoxLogin.AspNetCore;
 
-public sealed class FoxLoginAuthMiddleware
-{
-    private readonly RequestDelegate _next;
-    private readonly string? _applicationId;
+var builder = WebApplication.CreateBuilder(args);
+builder.Services.AddFoxLogin(o => o.ApplicationId = builder.Configuration["FoxLogin:ApplicationId"]);
 
-    public FoxLoginAuthMiddleware(RequestDelegate next, IConfiguration config)
-    {
-        _next = next;
-        _applicationId = config["FoxLogin:ApplicationId"];
-    }
+var app = builder.Build();
+app.UseAuthentication();
+app.UseAuthorization();
 
-    public async Task InvokeAsync(HttpContext context)
-    {
-        var header = context.Request.Headers.Authorization.ToString();
-        if (!header.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
-        {
-            context.Response.StatusCode = StatusCodes.Status401Unauthorized;
-            return;
-        }
-
-        try
-        {
-            var claims = await FoxLoginTokenVerifier.VerifyTokenAsync(
-                header["Bearer ".Length..],
-                new VerifyOptions { ApplicationId = _applicationId });
-            context.Items["FoxLoginClaims"] = claims;
-        }
-        catch (FoxLoginError e)
-        {
-            context.Response.StatusCode = e.Status;
-            await context.Response.WriteAsJsonAsync(new { error = new { code = e.Code } });
-            return;
-        }
-
-        await _next(context);
-    }
-}
+app.MapGet("/api/me", (HttpContext c) => new { id = c.GetFoxUser()!.Sub }).RequireFoxLogin();
+app.MapDelete("/api/stores/{id}", (string id) => Results.NoContent())
+    .RequireFoxLogin(p => p.RequireFoxLabel("role", "admin", "owner"));
+app.MapPost("/api/payouts", () => Results.Ok())
+    .RequireFoxLogin(p => p.RequireFreshFoxAuth(new FreshAuthOptions { MaxAge = TimeSpan.FromMinutes(5), Mfa = true }));
 ```
 
-Register it in `Program.cs` and apply it to the routes that require a signed-in user:
-
-```csharp
-app.UseWhen(
-    ctx => ctx.Request.Path.StartsWithSegments("/api"),
-    branch => branch.UseMiddleware<FoxLoginAuthMiddleware>());
-```
+- `ApplicationId` is required (startup fails without it), unless `MultiApp = true` for a backend
+  that serves several of your own applications and checks `SessionClaims.App` itself. The other
+  options are those of `VerifyOptions` (`DiscoveryUrl`, `Issuer`, `JwksUrl`, `Algorithm`, `Keys`,
+  ...) plus `CookieName` (`null` reads the header only).
+- `HttpContext.GetFoxUser()` returns the verified `SessionClaims` (null when signed out);
+  `HttpContext.User` has `sub`, `sid`, `app`, email/phone/username and one
+  `foxlogin:label:<name>` claim per label value. The values of the `role` label (`RoleLabel`)
+  are role claims, so `[Authorize(Roles = "admin")]` and `User.IsInRole` work.
+- Controllers: `[Authorize(AuthenticationSchemes = FoxLoginDefaults.AuthenticationScheme)]`, or
+  a named policy built with `RequireFoxLabel` / `RequireFreshFoxAuth`.
+- A whole branch without endpoint metadata:
+  `app.UseWhen(c => c.Request.Path.StartsWithSegments("/api"), b => b.UseFoxLoginRequired());`
+- Next to another scheme (cookies, JWT bearer): `services.AddAuthentication().AddFoxLogin("FoxLogin", o => …)`.
 
 ## Hosts and paths (discovery)
 
@@ -700,6 +695,9 @@ keys.
 ```bash
 dotnet test
 ```
+
+`dotnet test` builds and tests both packages: `src/FoxLogin` (no ASP.NET Core) and
+`src/FoxLogin.AspNetCore` (its tests run a `TestServer`).
 
 ## SDK contract
 
