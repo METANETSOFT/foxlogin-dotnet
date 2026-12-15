@@ -396,12 +396,12 @@ Your backend never accepts such a token: `FoxLoginTokenVerifier` refuses it with
 
 `using FoxLogin.Frontend.Identifiers;` (or `FoxLoginClient`). Adding, changing or deleting an
 email, phone or username needs a strong factor (authenticator app, passkey or recovery codes;
-`403 strong_factor_required` otherwise) and runs in steps:
+`403 strong_factor_required` otherwise) and runs in steps: `factor` then `new_code` for an email or
+phone add/change, `factor` only for a delete or a username. No code goes to the old value.
 
 ```csharp
 var change = await fox.StartIdentifierChangeAsync(new IdentifierChangeRequest { Action = "change", Kind = "email", IdentifierId = id, Value = "new@b.com" });
-// change.Steps: old_code (sent to the current value), factor, new_code (sent to the new value)
-await fox.SubmitOldCodeAsync(change.Id, oldCode);
+// change.Steps: factor, new_code (sent to the new value once the factor is done)
 await fox.SubmitFactorAsync(change.Id, new StrongFactor { Totp = "123456" });
 await fox.ConfirmIdentifierChangeAsync(change.Id, newCode); // updates fox.User
 ```
@@ -410,6 +410,11 @@ await fox.ConfirmIdentifierChangeAsync(change.Id, newCode); // updates fox.User
 `CancelIdentifierChangeAsync`, `PasskeyOptionsForChangeAsync`; the old value gets a notice with a
 dispute link (`DisputeIdentifierChangeAsync(token)` freezes the account,
 `RestoreIdentifierDisputeAsync` brings the old value back). Errors are in `FoxLoginErrorCodes`.
+`SubmitOldCodeAsync` is `[Obsolete]`: only changes started before 2026-12-15 carry an `old_code`
+step. `UpdateProfileAsync` refuses email / phone / username with
+`409 identifier_change_2fa_required` (`Details["field"]`, `Details["factors"]` — the strong
+factors the account has, empty means set one up first — and `Details["steps"]`
+`["factor", "new_code"]`); the Management API user update keeps `409 identifier_change_required`.
 
 ## Server quick start (your backend — verify tokens, manage users)
 

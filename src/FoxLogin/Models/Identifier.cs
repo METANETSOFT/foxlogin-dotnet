@@ -73,7 +73,11 @@ public sealed record IdentifierList
     public bool Frozen { get; init; }
 }
 
-/// <summary>One step of an identifier change: <c>old_code</c>, <c>factor</c> or <c>new_code</c>.</summary>
+/// <summary>
+/// One step of an identifier change: <c>factor</c> or <c>new_code</c>. A legacy change started
+/// before 2026-12-15 may also carry <c>old_code</c> (a code sent to the old value); the server no
+/// longer creates that step.
+/// </summary>
 public sealed record IdentifierChangeStep
 {
     [JsonPropertyName("step")]

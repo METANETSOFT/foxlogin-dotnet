@@ -272,7 +272,7 @@ public class FlexibleIdentifiersTests
             id = "chg_1",
             action = "add",
             kind = "email",
-            steps = new[] { new { step = "old_code", done = false }, new { step = "factor", done = false }, new { step = "new_code", done = false } },
+            steps = new[] { new { step = "factor", done = false }, new { step = "new_code", done = false } },
             factors = new[] { "totp", "recovery_code" },
             expires_at = "2026-12-13T01:00:00Z",
         };
@@ -287,7 +287,6 @@ public class FlexibleIdentifiersTests
                 frozen = false,
             }))
             .On(Tr + "/v1/client/identifiers/changes", new FakeResponse(HttpStatusCode.Created, new { change }))
-            .On(Tr + "/v1/client/identifiers/changes/chg_1/old_code", new FakeResponse(HttpStatusCode.OK, new { change }))
             .On(Tr + "/v1/client/identifiers/changes/chg_1/factor", new FakeResponse(HttpStatusCode.OK, new { change }))
             .On(Tr + "/v1/client/identifiers/changes/chg_1/confirm", new FakeResponse(HttpStatusCode.OK, new
             {
@@ -304,13 +303,12 @@ public class FlexibleIdentifiersTests
 
         var started = await client.StartIdentifierChangeAsync(new IdentifierChangeRequest { Action = "add", Kind = "email", Value = "a@b.com" });
         Assert.Equal("chg_1", started.Id);
-        Assert.Equal(3, started.Steps.Count);
+        Assert.Equal(new[] { "factor", "new_code" }, started.Steps.Select(s => s.Step));
         var create = Body(handler.Requests.Single(r => r.Uri.AbsolutePath == "/v1/client/identifiers/changes"));
         Assert.Equal("add", create.GetProperty("action").GetString());
         Assert.Equal("a@b.com", create.GetProperty("value").GetString());
         Assert.False(create.TryGetProperty("identifier_id", out _));
 
-        await client.SubmitOldCodeAsync("chg_1", "111111");
         await client.SubmitFactorAsync("chg_1", new StrongFactor { Totp = "222222" });
         var factor = handler.Requests.Single(r => r.Uri.AbsolutePath.EndsWith("/factor", StringComparison.Ordinal));
         Assert.Equal("222222", Body(factor).GetProperty("totp").GetString());
@@ -319,6 +317,45 @@ public class FlexibleIdentifiersTests
         var result = await client.ConfirmIdentifierChangeAsync("chg_1", "333333");
         Assert.Equal("a@b.com", result.User!.Email);
         Assert.Equal("a@b.com", client.User!.Email);
+    }
+
+    [Fact]
+    public async Task LegacyChangeStillTakesTheOldCode()
+    {
+        var change = new
+        {
+            id = "chg_1",
+            action = "change",
+            kind = "email",
+            steps = new[] { new { step = "old_code", done = true }, new { step = "factor", done = false }, new { step = "new_code", done = false } },
+        };
+        var handler = new FakeHttpMessageHandler()
+            .On("/v1/client/identifiers/changes/chg_1/old_code", new FakeResponse(HttpStatusCode.OK, new { change }));
+#pragma warning disable CS0618 // SubmitOldCodeAsync is obsolete; legacy changes still use it
+        var after = await Client(handler).SubmitOldCodeAsync("chg_1", "111111", requirementsToken: "req_at");
+#pragma warning restore CS0618
+        Assert.Equal("111111", Body(handler.Requests.Single()).GetProperty("code").GetString());
+        Assert.True(after!.Steps[0].Done);
+    }
+
+    [Fact]
+    public async Task ProfileUpdateOfAnIdentifierNeedsTheTwoFactorChange()
+    {
+        var handler = new FakeHttpMessageHandler()
+            .On("/v1/client/profile", new FakeResponse(HttpStatusCode.Conflict, new
+            {
+                error = new
+                {
+                    code = "identifier_change_2fa_required",
+                    message = "change identifiers with a strong factor",
+                    details = new { field = "phone", factors = new[] { "totp" }, steps = new[] { "factor", "new_code" } },
+                },
+            }));
+        var error = await Assert.ThrowsAsync<FoxLoginError>(() => Client(handler).UpdateRequirementsProfileAsync("req_at", "Ada",
+            new Dictionary<string, object?> { ["phone"] = "+905329999999" }));
+        Assert.Equal((409, FoxLoginErrorCodes.IdentifierChange2faRequired), (error.Status, error.Code));
+        Assert.Equal("phone", error.Details["field"]?.ToString());
+        Assert.True(error.Details.ContainsKey("steps"));
     }
 
     [Fact]
