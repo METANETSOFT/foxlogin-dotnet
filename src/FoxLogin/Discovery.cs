@@ -578,7 +578,6 @@ internal static class Operations
         ["client.sign_up"] = Op("POST", "/v1/client/sign_up", "region"),
         ["client.sign_up.code"] = Op("POST", "/v1/client/sign_up/code", "region"),
         ["client.sign_up.complete"] = Op("POST", "/v1/client/sign_up/complete", "region"),
-        ["client.sign_up.guest"] = Op("POST", "/v1/client/sign_up/guest", "region"),
         ["client.sign_up.start"] = Op("POST", "/v1/client/sign_up/start", "region"),
         ["client.sign_up.verify"] = Op("POST", "/v1/client/sign_up/verify", "region"),
         ["client.step_up"] = Op("POST", "/v1/client/step_up", "region"),

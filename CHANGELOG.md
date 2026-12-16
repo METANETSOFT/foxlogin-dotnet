@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+### Application update carries every setting
+
+- `UpdateApplicationRequest` carries every setting `PATCH /v1/applications/{app_id}` accepts,
+  among them the password policy, lockout, session, `BlockDisposableEmail` and
+  `AllowedOrigins` (replaces the list; an empty list allows every origin). Unset properties
+  are not sent.
+
+### Guest accounts removed
+
+Fox Login no longer has a special guest-account system (`POST /v1/client/sign_up/guest`, the
+app setting and the `guest_disabled` / `guest_name_unavailable` errors are gone).
+
+- Removed `SignUpAsGuestAsync(country)`, the `client.sign_up.guest` built-in operation,
+  `IdentifierSettings.Guest` (an extra `guest` key from older servers is ignored) and
+  `FoxLoginErrorCodes.GuestDisabled`.
+- Guests are now ordinary username accounts that **your server** creates with the secret key:
+  `CreateUserAsync(appId, new CreateUserRequest { Username = name, Password = pw, Country = "TR" })`
+  (no email or phone). The app then signs in with username and password.
+- `Identifier.Source` can still be `guest` on accounts made before.
+
 ### Flexible sign-in identifiers
 
 Users sign in with an email, a phone number (E.164) or a username; an account may have no email.
@@ -29,7 +49,7 @@ Users sign in with an email, a phone number (E.164) or a username; an account ma
   `Value`, `Verified`, `VerifiedAt`, `Primary`, `Source`, `State`), `Frozen`,
   `IdentifierChange` (management object, raw JSON). `SessionClaims.PhoneNumber`,
   `PhoneNumberVerified`, `PreferredUsername`, `Req`. `AppConfig.Identifiers`
-  (`IdentifierSettings`: email / phone / username modes, `Guest`, `DefaultCallingCode`),
+  (`IdentifierSettings`: email / phone / username modes, `DefaultCallingCode`),
   `SignInMethods.Sms`, `FieldRule.Normalized` (`on` read as `optional`), `CustomField.OffSince`.
 - `SignInResult`: status `requirements` with `Requirements`, `Details` (`RequirementsDetails`:
   `Fields`, `Identifiers`, `Verify`), `RequirementsToken`, `ExpiresIn`.
@@ -37,7 +57,7 @@ Users sign in with an email, a phone number (E.164) or a username; an account ma
   `verification_sent` with `Channel`, or the sign-in outcome for a username-only sign-up),
   `VerifySignUpWithIdentifierAsync`, `StartSignUpWithIdentifierAsync`,
   `CheckSignUpCodeWithIdentifierAsync`, `CompleteSignUpAsync(CompleteSignUpRequest)`,
-  `SignUpAsGuestAsync(country)` (`403 guest_disabled`), `SendSignInCodeToIdentifierAsync` /
+  `SendSignInCodeToIdentifierAsync` /
   `VerifySignInCodeAsync` (`POST /v1/client/sign_in/code[/verify]`),
   `StartPasswordResetWithIdentifierAsync` / `ConfirmPasswordResetWithIdentifierAsync`,
   `CompleteRequirementsAsync`, `GetRequirementsProfileAsync`, `UpdateRequirementsProfileAsync`,
@@ -57,7 +77,7 @@ Users sign in with an email, a phone number (E.164) or a username; an account ma
   `VerifyLinkAsync(token, LinkExpectations)` (`POST /v1/links/verify`, `410 link_stale`).
 - `FoxLoginErrorCodes`: `strong_factor_required`, `link_stale`, `requirements_pending`,
   `identifier_taken`, `identifier_change_required`, `last_identifier`, `required_identifier`,
-  `identifiers_frozen`, `labels_not_allowed`, `guest_disabled`, `missing_identifier`,
+  `identifiers_frozen`, `labels_not_allowed`, `missing_identifier`,
   `plan_limit`, `custom_field_not_deletable`, `invalid_phone`, `invalid_username`.
 - Built-in operations for the new endpoints (used when the discovery document does not list them).
 

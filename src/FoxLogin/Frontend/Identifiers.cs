@@ -16,7 +16,7 @@ namespace FoxLogin.Frontend.Identifiers;
 /// <c>new_code</c> (a code sent to the new value), then
 /// <see cref="ConfirmIdentifierChangeAsync"/>. The user needs a strong factor enrolled, else
 /// <c>403 strong_factor_required</c>; adding the first email or phone to an account that has
-/// none (a guest, a <c>requirements</c> sign-in) only needs <c>new_code</c>. Every method takes
+/// none (a <c>requirements</c> sign-in) only needs <c>new_code</c>. Every method takes
 /// an optional requirements token (from a <c>requirements</c> sign-in) used instead of the session.</para>
 ///
 /// Errors: <c>identifiers_frozen</c> (423), <c>last_identifier</c>, <c>required_identifier</c>,

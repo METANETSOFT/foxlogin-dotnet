@@ -181,6 +181,45 @@ public class FoxLoginV011Tests
     }
 
     [Fact]
+    public async Task UpdateApplicationSendsEverySetFieldAndOmitsUnsetOnes()
+    {
+        var handler = new FakeHttpMessageHandler()
+            .On("/v1/applications/app_1", new FakeResponse(HttpStatusCode.OK, new { id = "app_1", name = "Anka", region = "TR" }));
+        var admin = Admin(handler);
+        await admin.UpdateApplicationAsync("app_1", new UpdateApplicationRequest
+        {
+            Description = "Shop",
+            Identifiers = new UpdateIdentifierSettings { MultiEmail = true, DefaultCallingCode = "" },
+            SignIn = new UpdateSignInSettings { MagicLink = true, EmailDelivery = "api" },
+            Password = new UpdatePasswordRules { MinLength = 10, RequireSymbol = true, LeakedCheck = false },
+            Lockout = new UpdateLockout { Enabled = true, MaxAttempts = 5 },
+            Session = new UpdateSessionRules { IdleTimeoutMinutes = 0 },
+            BlockDisposableEmail = true,
+            PasswordReset = new UpdatePasswordReset { Method = "link" },
+            SignUp = new UpdateSignUp { Mode = "invitation_only" },
+            Mfa = new UpdateMfaSettings { Policy = "required", Email = true },
+            RedirectUrls = new[] { "https://a.example/cb" },
+            AllowedOrigins = Array.Empty<string>(),
+            Hosted = new Dictionary<string, object?> { ["theme"] = "dark" },
+            Passkeys = new Dictionary<string, object?> { ["enabled"] = false },
+        });
+        await admin.UpdateApplicationAsync("app_1", new UpdateApplicationRequest());
+
+        var expected = JsonDocument.Parse("""
+            {"description":"Shop","identifiers":{"multi_email":true,"default_calling_code":null},
+             "sign_in":{"magic_link":true,"email_delivery":"api"},
+             "password":{"min_length":10,"require_symbol":true,"leaked_check":false},
+             "lockout":{"enabled":true,"max_attempts":5},"session":{"idle_timeout_minutes":null},
+             "block_disposable_email":true,"password_reset":{"method":"link"},
+             "sign_up":{"mode":"invitation_only"},"mfa":{"policy":"required","email":true},
+             "redirect_urls":["https://a.example/cb"],"allowed_origins":[],
+             "hosted":{"theme":"dark"},"passkeys":{"enabled":false}}
+            """).RootElement;
+        Assert.Equal(JsonSerializer.Serialize(expected), JsonSerializer.Serialize(Body(handler.Requests[0])));
+        Assert.Equal("{}", handler.Requests[1].Body);
+    }
+
+    [Fact]
     public async Task UpdateApplicationPassesUsernameFieldOff()
     {
         var handler = new FakeHttpMessageHandler()

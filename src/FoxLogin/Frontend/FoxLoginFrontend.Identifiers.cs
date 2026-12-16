@@ -9,7 +9,7 @@ using FoxLogin.Models;
 namespace FoxLogin.Frontend;
 
 // Flexible sign-in identifiers: sign-up / sign-in / reset with an email, a phone number or a
-// username, guest accounts, and the requirements status of a sign-in.
+// username, and the requirements status of a sign-in.
 public partial class FoxLoginFrontend
 {
     private static FoxLoginError MissingIdentifier() =>
@@ -130,19 +130,6 @@ public partial class FoxLoginFrontend
         else if (input.Username is not null) host = EntryHost();
         else throw MissingIdentifier();
         return await CompleteSignInAsync("client.sign_up.complete", body, cancellationToken, host).ConfigureAwait(false);
-    }
-
-    /// <summary>
-    /// Creates a guest account (a random <c>guest-…</c> username, nothing to type) in the region of
-    /// <paramref name="country"/> and signs in. The application must turn guests on
-    /// (<see cref="IdentifierSettings.Guest"/>), else <c>403 guest_disabled</c>. A guest adds an
-    /// email or phone later with the identifier calls (<c>FoxLogin.Frontend.Identifiers</c>).
-    /// </summary>
-    public async Task<SignInResult> SignUpAsGuestAsync(string country, CancellationToken cancellationToken = default)
-    {
-        var first = await HostOfAsync(await RegionForCountryAsync(country, cancellationToken).ConfigureAwait(false), cancellationToken, newSignIn: true).ConfigureAwait(false);
-        var (response, host) = await PostFollowingRegionAsync<SignInResponse>(first, "client.sign_up.guest", new { country }, cancellationToken).ConfigureAwait(false);
-        return await HandleSignInResponseAsync(response ?? throw EmptyResponse(), host, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>

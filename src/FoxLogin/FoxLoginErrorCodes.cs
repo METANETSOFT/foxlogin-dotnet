@@ -33,13 +33,10 @@ public static class FoxLoginErrorCodes
     /// <summary>400: users cannot pick labels at sign-up; set them from your backend (<c>SetLabelsAsync</c>).</summary>
     public const string LabelsNotAllowed = "labels_not_allowed";
 
-    /// <summary>403: the application does not allow guest accounts.</summary>
-    public const string GuestDisabled = "guest_disabled";
-
     /// <summary>400: the request names no email, phone or username.</summary>
     public const string MissingIdentifier = "missing_identifier";
 
-    /// <summary>402: the plan does not include this (several values of a kind, guests).</summary>
+    /// <summary>402: the plan does not include this (several values of a kind).</summary>
     public const string PlanLimit = "plan_limit";
 
     /// <summary>422: a custom field can be deleted only after it has been off for 30 days.</summary>

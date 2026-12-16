@@ -59,13 +59,13 @@ public class FlexibleIdentifiersTests
         requirements_token = "req_at",
     };
 
-    private static object App(string? callingCode = "90", bool guest = false) => new
+    private static object App(string? callingCode = "90") => new
     {
         id = "app_1",
         name = "Anka",
         region = "EU",
         sign_in = new { password = true, email_code = true, magic_link = false, username = true, sms = true },
-        identifiers = new { email = "optional", phone = "optional", username = "optional", guest, default_calling_code = callingCode },
+        identifiers = new { email = "optional", phone = "optional", username = "optional", guest = true /* older servers; ignored */, default_calling_code = callingCode },
         user_fields = new
         {
             fields = new Dictionary<string, object> { ["email"] = new { mode = "on", editable = true } },
@@ -108,7 +108,6 @@ public class FlexibleIdentifiersTests
         var app = await client.GetAppConfigAsync();
         Assert.Equal("optional", app.Identifiers!.Phone);
         Assert.Equal("90", app.Identifiers.DefaultCallingCode);
-        Assert.False(app.Identifiers.Guest);
         Assert.Equal("optional", app.UserFields.Fields["email"].Normalized);
         Assert.Equal("2026-11-01T00:00:00Z", app.UserFields.Custom[0].OffSince);
 
@@ -214,17 +213,6 @@ public class FlexibleIdentifiersTests
         Assert.Equal((0, FoxLoginErrorCodes.MissingIdentifier), (none.Status, none.Code));
         var phone = await Assert.ThrowsAsync<FoxLoginError>(() => client.SignUpAsync(new SignUpRequest { Phone = "0532", Country = "TR" }));
         Assert.Equal(FoxLoginErrorCodes.InvalidPhone, phone.Code);
-    }
-
-    [Fact]
-    public async Task LabelsNotAllowedAndGuestDisabledPassThrough()
-    {
-        var handler = new FakeHttpMessageHandler()
-            .On("/v1/client/app", new FakeResponse(HttpStatusCode.OK, App()))
-            .On("/v1/client/sign_up/guest", new FakeResponse(HttpStatusCode.Forbidden, new { error = new { code = "guest_disabled", message = "no" } }));
-        var error = await Assert.ThrowsAsync<FoxLoginError>(() => Client(handler).SignUpAsGuestAsync("TR"));
-        Assert.Equal((403, FoxLoginErrorCodes.GuestDisabled), (error.Status, error.Code));
-        Assert.Equal("TR", Body(handler.Requests.Single(r => r.Uri.AbsolutePath == "/v1/client/sign_up/guest")).GetProperty("country").GetString());
     }
 
     [Fact]
@@ -347,6 +335,22 @@ public class FlexibleIdentifiersTests
         Assert.Equal("+905321234567", body.GetProperty("phone").GetString());
         Assert.Equal("ayse_k", body.GetProperty("username").GetString());
         Assert.True(body.GetProperty("phone_verified").GetBoolean());
+    }
+
+    [Fact]
+    public async Task ServerCreateUserWithUsernamePasswordAndCountryOnly()
+    {
+        // A guest: your server creates a username account (no email, no phone).
+        var handler = new FakeHttpMessageHandler()
+            .On("/v1/applications/app_1/users", new FakeResponse(HttpStatusCode.Created, PhoneUser()));
+        await Admin(handler).CreateUserAsync("app_1", new CreateUserRequest { Username = "guest-7f3k", Password = "s3cret!pass", Country = "TR" });
+        var body = Body(handler.Requests.Single());
+        Assert.Equal("guest-7f3k", body.GetProperty("username").GetString());
+        Assert.Equal("s3cret!pass", body.GetProperty("password").GetString());
+        Assert.Equal("TR", body.GetProperty("country").GetString());
+        Assert.False(body.TryGetProperty("email", out _));
+        Assert.False(body.TryGetProperty("phone", out _));
+        Assert.False(body.TryGetProperty("phone_verified", out _));
     }
 
     [Fact]

@@ -43,9 +43,8 @@ public sealed record AppConfig
     public PasswordResetSettings? PasswordReset { get; init; }
 
     /// <summary>
-    /// Which identifiers sign-up takes (email / phone / username: off, optional or required),
-    /// whether guest accounts are on, and the calling code the sign-in box adds to a national
-    /// number. Null on older servers (email only).
+    /// Which identifiers sign-up takes (email / phone / username: off, optional or required) and
+    /// the calling code the sign-in box adds to a national number. Null on older servers (email only).
     /// </summary>
     [JsonPropertyName("identifiers")]
     public IdentifierSettings? Identifiers { get; init; }
@@ -57,7 +56,7 @@ public sealed record AppConfig
 
 /// <summary>
 /// The <c>identifiers</c> object of <c>GET /v1/client/app</c>. Each mode is <c>off</c>,
-/// <c>optional</c> or <c>required</c>; a user gives at least one enabled identifier (unless a guest).
+/// <c>optional</c> or <c>required</c>; a user gives at least one enabled identifier.
 /// </summary>
 public sealed record IdentifierSettings
 {
@@ -69,10 +68,6 @@ public sealed record IdentifierSettings
 
     [JsonPropertyName("username")]
     public string Username { get; init; } = "off";
-
-    /// <summary>Guest accounts (<see cref="FoxLogin.Frontend.FoxLoginFrontend.SignUpAsGuestAsync"/>) are on.</summary>
-    [JsonPropertyName("guest")]
-    public bool Guest { get; init; }
 
     /// <summary>Digits (e.g. <c>90</c>) the sign-in box adds to a national number, or null.</summary>
     [JsonPropertyName("default_calling_code")]

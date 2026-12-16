@@ -367,7 +367,6 @@ var result = await fox.SignInWithIdentifierAsync(typed, pw);
 await fox.SendSignInCodeToIdentifierAsync(typed);          // email code or SMS, by kind
 await fox.VerifySignInCodeAsync(typed, code);
 await fox.StartPasswordResetWithIdentifierAsync(typed);    // email or SMS code
-await fox.SignUpAsGuestAsync("TR");                        // guests on (403 guest_disabled otherwise)
 ```
 
 Users cannot pick labels at sign-up any more (`400 labels_not_allowed`); see
@@ -485,6 +484,21 @@ var app = await org.CreateApplicationAsync(new CreateApplicationRequest
 
 // Let people sign in with their username (needs the username user field on, else 400 username_field_off)
 await org.UpdateApplicationAsync(app.Id, new UpdateApplicationRequest { SignIn = new UpdateSignInSettings { Username = true } });
+
+// Password policy, lockout, session lifetime, disposable e-mail blocking and the browser origins
+// of the publishable key. UpdateApplicationRequest has a property for every field of
+// ApplicationUpdateInput (UpdatePasswordRules, UpdateLockout, UpdateSessionRules,
+// UpdateIdentifierSettings, UpdatePasswordReset, UpdateSignUp, UpdateMfaSettings; UserFields,
+// Sms, Hosted, Captcha, Passkeys, Providers, CountryRestriction and SignInRedirects as
+// dictionaries). Null properties are not sent.
+await org.UpdateApplicationAsync(app.Id, new UpdateApplicationRequest
+{
+    Password = new UpdatePasswordRules { MinLength = 12, RequireSymbol = true },
+    Lockout = new UpdateLockout { MaxAttempts = 5, LockMinutes = 30 },
+    Session = new UpdateSessionRules { IdleTimeoutMinutes = 120 }, // 0 sends null: no idle timeout
+    BlockDisposableEmail = true,
+    AllowedOrigins = new[] { "https://app.example.com" },
+});
 ```
 
 **AI agents.** An agent can open a Fox Login account by itself: it starts with the MCP server at

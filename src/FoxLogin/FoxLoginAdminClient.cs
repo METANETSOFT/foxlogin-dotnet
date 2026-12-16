@@ -23,23 +23,283 @@ public sealed record CreateApplicationRequest
     public string? TokenAlg { get; init; }
 }
 
-/// <summary>The payload of <see cref="FoxLogin.Server.FoxLoginServer.UpdateApplicationAsync"/>. Null leaves a value as it is.</summary>
+/// <summary>
+/// The payload of <see cref="FoxLogin.Server.FoxLoginServer.UpdateApplicationAsync"/>
+/// (<c>ApplicationUpdateInput</c> of the API). Null leaves a value as it is and is not sent. The
+/// dictionary properties are sent as given, under the API's names (see the API reference for
+/// their keys).
+/// </summary>
 public sealed record UpdateApplicationRequest
 {
     public string? Name { get; init; }
 
+    /// <summary>Shown on the application's card; an empty string removes it.</summary>
+    public string? Description { get; init; }
+
+    /// <summary>Must equal the application's entry region (<c>422 region_immutable</c>).</summary>
+    public string? Region { get; init; }
+
+    public string? Sector { get; init; }
+
+    /// <summary><c>EdDSA</c> or <c>ML-DSA-44</c>.</summary>
+    public string? TokenAlg { get; init; }
+
+    /// <summary><c>user_fields</c> (<c>fields</c>, <c>custom</c>); replaces the stored value.</summary>
+    public IReadOnlyDictionary<string, object?>? UserFields { get; init; }
+
+    public UpdateIdentifierSettings? Identifiers { get; init; }
+
     /// <summary>Sign-in settings to change.</summary>
     public UpdateSignInSettings? SignIn { get; init; }
+
+    /// <summary>The password policy.</summary>
+    public UpdatePasswordRules? Password { get; init; }
+
+    /// <summary>The automatic lock of password sign-in.</summary>
+    public UpdateLockout? Lockout { get; init; }
+
+    /// <summary>How long sessions last.</summary>
+    public UpdateSessionRules? Session { get; init; }
+
+    /// <summary>Refuse addresses of disposable e-mail services (<c>400 disposable_email</c>).</summary>
+    public bool? BlockDisposableEmail { get; init; }
+
+    public UpdatePasswordReset? PasswordReset { get; init; }
+
+    /// <summary><c>sign_in_redirects</c> (<c>default</c>, <c>providers</c>); null or "" clears an address.</summary>
+    public IReadOnlyDictionary<string, object?>? SignInRedirects { get; init; }
+
+    public UpdateSignUp? SignUp { get; init; }
+
+    public UpdateMfaSettings? Mfa { get; init; }
+
+    /// <summary>Replaces the whole list (at most 20); an empty list is sent as <c>[]</c>.</summary>
+    public IReadOnlyList<string>? RedirectUrls { get; init; }
+
+    /// <summary>
+    /// Browser origins allowed to use the publishable key (at most 20). Replaces the list; an
+    /// empty list allows every origin.
+    /// </summary>
+    public IReadOnlyList<string>? AllowedOrigins { get; init; }
+
+    /// <summary><c>sms</c> (<c>AppSmsSettings</c>), merged.</summary>
+    public IReadOnlyDictionary<string, object?>? Sms { get; init; }
+
+    /// <summary><c>hosted</c>: the look of the hosted sign-in pages, merged.</summary>
+    public IReadOnlyDictionary<string, object?>? Hosted { get; init; }
+
+    /// <summary><c>country_restriction</c> (<c>mode</c>, <c>countries</c>, <c>ip_check</c>); replaces the stored value.</summary>
+    public IReadOnlyDictionary<string, object?>? CountryRestriction { get; init; }
+
+    /// <summary><c>providers</c> (<c>google</c>: <c>enabled</c>, <c>mode</c>, <c>client_id</c>, <c>client_secret</c>).</summary>
+    public IReadOnlyDictionary<string, object?>? Providers { get; init; }
+
+    /// <summary><c>captcha</c> (<c>CaptchaInput</c>), merged.</summary>
+    public IReadOnlyDictionary<string, object?>? Captcha { get; init; }
+
+    /// <summary><c>passkeys</c>, merged.</summary>
+    public IReadOnlyDictionary<string, object?>? Passkeys { get; init; }
+
+    internal Dictionary<string, object?> ToBody()
+    {
+        var body = new Dictionary<string, object?>();
+        void Set(Dictionary<string, object?> d, string key, object? value) { if (value is not null) d[key] = value; }
+        Set(body, "name", Name);
+        Set(body, "description", Description);
+        Set(body, "region", Region);
+        Set(body, "sector", Sector);
+        Set(body, "token_alg", TokenAlg);
+        Set(body, "user_fields", UserFields);
+        if (Identifiers is { } i)
+        {
+            var d = new Dictionary<string, object?>();
+            Set(d, "multi_email", i.MultiEmail);
+            Set(d, "multi_phone", i.MultiPhone);
+            Set(d, "multi_username", i.MultiUsername);
+            if (i.DefaultCallingCode is not null) d["default_calling_code"] = i.DefaultCallingCode.Length == 0 ? null : i.DefaultCallingCode;
+            Set(d, "recovery_optional", i.RecoveryOptional);
+            body["identifiers"] = d;
+        }
+        if (SignIn is { } s)
+        {
+            var d = new Dictionary<string, object?>();
+            Set(d, "password", s.Password);
+            Set(d, "email_code", s.EmailCode);
+            Set(d, "magic_link", s.MagicLink);
+            Set(d, "username", s.Username);
+            Set(d, "merge_same_email", s.MergeSameEmail);
+            Set(d, "email_delivery", s.EmailDelivery);
+            Set(d, "sms", s.Sms);
+            Set(d, "sms_delivery", s.SmsDelivery);
+            body["sign_in"] = d;
+        }
+        if (Password is { } p)
+        {
+            var d = new Dictionary<string, object?>();
+            Set(d, "min_length", p.MinLength);
+            Set(d, "require_digit", p.RequireDigit);
+            Set(d, "require_mixed_case", p.RequireMixedCase);
+            Set(d, "require_symbol", p.RequireSymbol);
+            Set(d, "leaked_check", p.LeakedCheck);
+            body["password"] = d;
+        }
+        if (Lockout is { } l)
+        {
+            var d = new Dictionary<string, object?>();
+            Set(d, "enabled", l.Enabled);
+            Set(d, "max_attempts", l.MaxAttempts);
+            Set(d, "window_minutes", l.WindowMinutes);
+            Set(d, "lock_minutes", l.LockMinutes);
+            body["lockout"] = d;
+        }
+        if (Session is { } se)
+        {
+            var d = new Dictionary<string, object?>();
+            Set(d, "lifetime_minutes", se.LifetimeMinutes);
+            if (se.IdleTimeoutMinutes is { } idle) d["idle_timeout_minutes"] = idle == 0 ? null : idle;
+            body["session"] = d;
+        }
+        Set(body, "block_disposable_email", BlockDisposableEmail);
+        if (PasswordReset is { } r)
+        {
+            var d = new Dictionary<string, object?>();
+            Set(d, "method", r.Method);
+            if (r.RedirectUrl is not null) d["redirect_url"] = r.RedirectUrl.Length == 0 ? null : r.RedirectUrl;
+            body["password_reset"] = d;
+        }
+        Set(body, "sign_in_redirects", SignInRedirects);
+        if (SignUp is { } u)
+        {
+            var d = new Dictionary<string, object?>();
+            Set(d, "mode", u.Mode);
+            body["sign_up"] = d;
+        }
+        if (Mfa is { } m)
+        {
+            var d = new Dictionary<string, object?>();
+            Set(d, "policy", m.Policy);
+            Set(d, "recovery_codes", m.RecoveryCodes);
+            Set(d, "sms", m.Sms);
+            Set(d, "email", m.Email);
+            body["mfa"] = d;
+        }
+        Set(body, "redirect_urls", RedirectUrls);
+        Set(body, "allowed_origins", AllowedOrigins);
+        Set(body, "sms", Sms);
+        Set(body, "hosted", Hosted);
+        Set(body, "country_restriction", CountryRestriction);
+        Set(body, "providers", Providers);
+        Set(body, "captcha", Captcha);
+        Set(body, "passkeys", Passkeys);
+        return body;
+    }
 }
 
-/// <summary>The <c>sign_in</c> settings of <see cref="UpdateApplicationRequest"/>. Null leaves a value as it is.</summary>
+/// <summary>
+/// The <c>sign_in</c> settings of <see cref="UpdateApplicationRequest"/>, merged into the stored
+/// value. Null leaves a value as it is. At least one way to sign in must stay on
+/// (<c>422 no_sign_in_method</c>).
+/// </summary>
 public sealed record UpdateSignInSettings
 {
+    public bool? Password { get; init; }
+    public bool? EmailCode { get; init; }
+    public bool? MagicLink { get; init; }
+
     /// <summary>
     /// Lets people sign in with their username instead of their email. Needs the <c>username</c>
     /// user field on (<c>400 username_field_off</c> otherwise).
     /// </summary>
     public bool? Username { get; init; }
+
+    /// <summary>Chosen when the application is created; another value is <c>400 immutable_setting</c>.</summary>
+    public bool? MergeSameEmail { get; init; }
+
+    /// <summary><c>foxlogin</c> or <c>api</c>.</summary>
+    public string? EmailDelivery { get; init; }
+
+    public bool? Sms { get; init; }
+
+    /// <summary><c>foxlogin</c> or <c>api</c>.</summary>
+    public string? SmsDelivery { get; init; }
+}
+
+/// <summary>The <c>identifiers</c> settings of <see cref="UpdateApplicationRequest"/>. The <c>multi_*</c> options need Pro or higher.</summary>
+public sealed record UpdateIdentifierSettings
+{
+    public bool? MultiEmail { get; init; }
+    public bool? MultiPhone { get; init; }
+    public bool? MultiUsername { get; init; }
+
+    /// <summary>Country calling code (digits, e.g. <c>90</c>); an empty string sends null and removes it.</summary>
+    public string? DefaultCallingCode { get; init; }
+
+    public bool? RecoveryOptional { get; init; }
+}
+
+/// <summary>The password policy (<c>password</c>) of <see cref="UpdateApplicationRequest"/>.</summary>
+public sealed record UpdatePasswordRules
+{
+    /// <summary>8 to 128.</summary>
+    public int? MinLength { get; init; }
+    public bool? RequireDigit { get; init; }
+    public bool? RequireMixedCase { get; init; }
+    public bool? RequireSymbol { get; init; }
+
+    /// <summary>Refuse passwords that appeared in a known data breach.</summary>
+    public bool? LeakedCheck { get; init; }
+}
+
+/// <summary>The automatic lock of password sign-in (<c>lockout</c>) of <see cref="UpdateApplicationRequest"/>.</summary>
+public sealed record UpdateLockout
+{
+    public bool? Enabled { get; init; }
+
+    /// <summary>3 to 20.</summary>
+    public int? MaxAttempts { get; init; }
+
+    /// <summary>1 to 1440.</summary>
+    public int? WindowMinutes { get; init; }
+
+    /// <summary>1 to 1440.</summary>
+    public int? LockMinutes { get; init; }
+}
+
+/// <summary>How long sessions last (<c>session</c>) of <see cref="UpdateApplicationRequest"/>.</summary>
+public sealed record UpdateSessionRules
+{
+    /// <summary>60 to 129600.</summary>
+    public int? LifetimeMinutes { get; init; }
+
+    /// <summary>5 to 43200; 0 sends null: no idle timeout.</summary>
+    public int? IdleTimeoutMinutes { get; init; }
+}
+
+/// <summary>The <c>password_reset</c> settings of <see cref="UpdateApplicationRequest"/>.</summary>
+public sealed record UpdatePasswordReset
+{
+    /// <summary><c>code</c> or <c>link</c>.</summary>
+    public string? Method { get; init; }
+
+    /// <summary>One of <c>redirect_urls</c>; an empty string sends null and removes it.</summary>
+    public string? RedirectUrl { get; init; }
+}
+
+/// <summary>The <c>sign_up</c> settings of <see cref="UpdateApplicationRequest"/>.</summary>
+public sealed record UpdateSignUp
+{
+    /// <summary><c>public</c> or <c>invitation_only</c>.</summary>
+    public string? Mode { get; init; }
+}
+
+/// <summary>The <c>mfa</c> settings of <see cref="UpdateApplicationRequest"/>, merged into the stored value.</summary>
+public sealed record UpdateMfaSettings
+{
+    /// <summary><c>off</c>, <c>optional</c> or <c>required</c>.</summary>
+    public string? Policy { get; init; }
+    public bool? RecoveryCodes { get; init; }
+    public bool? Sms { get; init; }
+    public bool? Email { get; init; }
 }
 
 /// <summary>

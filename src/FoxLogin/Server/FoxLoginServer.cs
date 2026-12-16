@@ -138,15 +138,7 @@ public class FoxLoginServer
     public async Task<Application> UpdateApplicationAsync(string appId, UpdateApplicationRequest input, CancellationToken cancellationToken = default)
     {
         if (input is null) throw new ArgumentNullException(nameof(input));
-        var body = new Dictionary<string, object?>();
-        if (input.Name is not null) body["name"] = input.Name;
-        if (input.SignIn is { } signIn)
-        {
-            var settings = new Dictionary<string, object?>();
-            if (signIn.Username is not null) settings["username"] = signIn.Username;
-            body["sign_in"] = settings;
-        }
-        return await CallAsync<Application>("applications.update", P(("app_id", appId)), null, body, cancellationToken).ConfigureAwait(false)
+        return await CallAsync<Application>("applications.update", P(("app_id", appId)), null, input.ToBody(), cancellationToken).ConfigureAwait(false)
             ?? throw EmptyResponse();
     }
 
