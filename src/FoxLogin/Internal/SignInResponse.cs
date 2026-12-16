@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Text.Json.Serialization;
 using FoxLogin.Models;
 
@@ -18,6 +19,9 @@ internal sealed record SignInResponse
     [JsonPropertyName("mfa_token")]
     public string? MfaToken { get; init; }
 
+    [JsonPropertyName("factors")]
+    public List<string>? Factors { get; init; }
+
     [JsonPropertyName("session_id")]
     public string? SessionId { get; init; }
 
@@ -32,4 +36,13 @@ internal sealed record SignInResponse
 
     [JsonPropertyName("expires_in")]
     public int ExpiresIn { get; init; }
+
+    [JsonPropertyName("requirements")]
+    public List<string>? Requirements { get; init; }
+
+    [JsonPropertyName("details")]
+    public RequirementsDetails? Details { get; init; }
+
+    [JsonPropertyName("requirements_token")]
+    public string? RequirementsToken { get; init; }
 }

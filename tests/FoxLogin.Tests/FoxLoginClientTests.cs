@@ -248,7 +248,7 @@ public class FoxLoginClientTests
         Assert.False(app.SignIn.EmailCode);
         Assert.True(app.Providers.Google.Enabled);
         Assert.Equal("required", app.UserFields.Fields["username"].Mode);
-        Assert.Equal(new[] { "free", "pro" }, app.UserFields.Custom[0].Options);
+        Assert.Equal(new[] { "free", "pro" }, app.UserFields.Custom[0].Options!);
     }
 
     [Fact]

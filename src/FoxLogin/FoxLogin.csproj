@@ -7,9 +7,9 @@
     <LangVersion>latest</LangVersion>
 
     <PackageId>FoxLogin</PackageId>
-    <Version>0.9.0</Version>
+    <Version>0.12.0</Version>
     <Authors>METANETSOFT</Authors>
-    <Description>Official .NET SDK for Fox Login: end-user sign-up/sign-in sessions and server-side EdDSA token verification + management API.</Description>
+    <Description>Official .NET SDK for Fox Login: end-user sign-up/sign-in sessions and server-side token verification (EdDSA and ML-DSA-44) + management API.</Description>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageProjectUrl>https://foxlogin.app</PackageProjectUrl>
     <RepositoryUrl>https://github.com/METANETSOFT/foxlogin-dotnet</RepositoryUrl>
@@ -20,6 +20,11 @@
 
   <ItemGroup>
     <PackageReference Include="NSec.Cryptography" Version="24.4.0" />
+    <PackageReference Include="BouncyCastle.Cryptography" Version="2.7.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="FoxLogin.Tests" />
   </ItemGroup>
 
   <ItemGroup>

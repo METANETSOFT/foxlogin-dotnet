@@ -6,7 +6,7 @@ public enum AuthStatus
     SignedOut,
 }
 
-/// <summary>Emitted on sign-in, refresh and sign-out via <see cref="FoxLoginClient.OnChange"/>.</summary>
+/// <summary>Emitted on sign-in, refresh and sign-out via <see cref="FoxLogin.Frontend.FoxLoginFrontend.OnChange"/>.</summary>
 public sealed record AuthState
 {
     public AuthStatus Status { get; init; }

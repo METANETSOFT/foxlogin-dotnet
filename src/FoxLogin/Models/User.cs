@@ -12,11 +12,37 @@ public sealed record User
     [JsonPropertyName("region")]
     public string Region { get; init; } = "";
 
+    /// <summary>The primary email; null when the account has none (it signed up with a phone or a username).</summary>
     [JsonPropertyName("email")]
-    public string Email { get; init; } = "";
+    public string? Email { get; init; }
 
     [JsonPropertyName("email_verified")]
     public bool EmailVerified { get; init; }
+
+    /// <summary>The primary phone number (E.164); null when the account has none.</summary>
+    [JsonPropertyName("phone")]
+    public string? Phone { get; init; }
+
+    [JsonPropertyName("phone_verified")]
+    public bool PhoneVerified { get; init; }
+
+    /// <summary>The primary username; null when the account has none.</summary>
+    [JsonPropertyName("username")]
+    public string? Username { get; init; }
+
+    /// <summary>Every sign-in identifier of the account, when the server sends them (management user object, identifier calls); null otherwise.</summary>
+    [JsonPropertyName("identifiers")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<Identifier>? Identifiers { get; init; }
+
+    /// <summary>Identifier changes are frozen (a change was disputed), when the server sends it.</summary>
+    [JsonPropertyName("frozen")]
+    public bool Frozen { get; init; }
+
+    /// <summary>Management user object: a summary of a pending identifier change, or null. Its shape is the server's.</summary>
+    [JsonPropertyName("identifier_change")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public JsonElement? IdentifierChange { get; init; }
 
     [JsonPropertyName("name")]
     public string? Name { get; init; }
@@ -27,8 +53,9 @@ public sealed record User
     [JsonPropertyName("status")]
     public string Status { get; init; } = "";
 
+    /// <summary>Each value is a string or a list of strings.</summary>
     [JsonPropertyName("labels")]
-    public Dictionary<string, string> Labels { get; init; } = new();
+    public Labels Labels { get; init; } = new();
 
     [JsonPropertyName("created_at")]
     public string CreatedAt { get; init; } = "";

@@ -20,8 +20,13 @@ public sealed record Jwk
     [JsonPropertyName("use")]
     public string? Use { get; init; }
 
+    /// <summary>The Ed25519 public key (<c>kty</c> <c>OKP</c>).</summary>
     [JsonPropertyName("x")]
     public string X { get; init; } = "";
+
+    /// <summary>The ML-DSA-44 public key (<c>kty</c> <c>AKP</c>, RFC 9964).</summary>
+    [JsonPropertyName("pub")]
+    public string? Pub { get; init; }
 }
 
 public sealed record JwksDocument

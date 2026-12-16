@@ -1,9 +1,103 @@
 name: publish
+
+# A merge to main releases the version in src/FoxLogin/FoxLogin.csproj: tag v<version>, GitHub
+# Release and NuGet (FoxLogin and FoxLogin.AspNetCore). Pushing a v* tag or running the workflow
+# by hand (from main or a tag) publishes that version too. Keep this file name: NuGet trusted
+# publishing is tied to it.
 on:
   push:
+    branches: [main]
     tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - run: dotnet test -c Release
+
+  # Reads the version from the package manifest. On a push to main it creates the tag
+  # v<version> and its GitHub Release (notes = that version's CHANGELOG.md section) when the tag
+  # does not exist yet; an already released version publishes nothing. A pushed v* tag or a manual
+  # run publishes the version (creating the Release if it is missing). Tags made here with
+  # GITHUB_TOKEN start no other workflow, so publishing happens only in this run.
+  release:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
+      publish: ${{ steps.release.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Read the version
+        id: version
+        run: |
+          version="$(grep -oPm1 '(?<=<Version>)[^<]+' src/FoxLogin/FoxLogin.csproj)"
+          if [ -z "$version" ]; then echo "::error::No version found in the manifest"; exit 1; fi
+          tag="v$version"
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] && [ "$GITHUB_REF_TYPE" = "branch" ] && [ "$GITHUB_REF_NAME" != "main" ]; then
+            echo "::error::Run this workflow from main or a v* tag"; exit 1
+          fi
+          if [ "$GITHUB_REF_TYPE" = "tag" ] && [ "$GITHUB_REF_NAME" != "$tag" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match the manifest version $version"; exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+      - name: Tag and GitHub Release
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          git fetch --tags --force --quiet
+          tag_exists=false
+          if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then tag_exists=true; fi
+          if [ "$GITHUB_EVENT_NAME" = "push" ] && [ "$GITHUB_REF_TYPE" = "branch" ] && [ "$tag_exists" = "true" ]; then
+            echo "$TAG already exists: nothing to release."
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # Release notes: the "## <version>" section of CHANGELOG.md.
+          awk -v v="$VERSION" '
+            /^## / { if (found) exit; if (index($0, "## " v " ") == 1 || $0 == "## " v || index($0, "## [" v "]") == 1) { found = 1; next } }
+            found { print }
+          ' CHANGELOG.md > release-notes.md
+          if [ ! -s release-notes.md ]; then echo "Release $VERSION" > release-notes.md; fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "GitHub Release $TAG already exists."
+          else
+            prerelease=""
+            case "$VERSION" in *-*) prerelease="--prerelease" ;; esac
+            if [ "$tag_exists" = "true" ]; then
+              gh release create "$TAG" --verify-tag --title "$TAG" --notes-file release-notes.md $prerelease
+            else
+              gh release create "$TAG" --target "$GITHUB_SHA" --title "$TAG" --notes-file release-notes.md $prerelease
+            fi
+          fi
+          echo "publish=true" >> "$GITHUB_OUTPUT"
+
   nuget:
+    needs: release
+    if: needs.release.outputs.publish == 'true'
     runs-on: ubuntu-latest
     environment: nuget
     permissions:
@@ -14,10 +108,11 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: "8.0.x"
-      - run: dotnet test -c Release
       - run: dotnet pack src/FoxLogin/FoxLogin.csproj -c Release -o out
+      - run: dotnet pack src/FoxLogin.AspNetCore/FoxLogin.AspNetCore.csproj -c Release -o out
       - uses: NuGet/login@v1
         id: login
         with:
           user: foxsnowtk
-      - run: dotnet nuget push "out/*.nupkg" --api-key "${{ steps.login.outputs.NUGET_API_KEY }}" --source https://api.nuget.org/v3/index.json
+      - run: dotnet nuget push "out/FoxLogin.${{ needs.release.outputs.version }}.nupkg" --api-key "${{ steps.login.outputs.NUGET_API_KEY }}" --source https://api.nuget.org/v3/index.json --skip-duplicate
+      - run: dotnet nuget push "out/FoxLogin.AspNetCore.${{ needs.release.outputs.version }}.nupkg" --api-key "${{ steps.login.outputs.NUGET_API_KEY }}" --source https://api.nuget.org/v3/index.json --skip-duplicate

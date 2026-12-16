@@ -68,7 +68,7 @@ public static class FoxLoginValidators
     /// Usernames: 3 to 32 characters, letters, digits, <c>_</c>, <c>.</c> and <c>-</c>, no
     /// <c>@</c> (so a username never looks like an email). Surrounding spaces are ignored.
     /// Usernames are unique in the application, ignoring case: check with
-    /// <see cref="FoxLoginClient.CheckAvailabilityAsync"/>.
+    /// <see cref="FoxLogin.Frontend.FoxLoginFrontend.CheckAvailabilityAsync"/>.
     /// </summary>
     /// <example>
     /// <code>

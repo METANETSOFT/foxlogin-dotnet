@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 namespace FoxLogin.Models;
 
 /// <summary>
-/// Answer of <see cref="FoxLoginClient.CheckIpAsync"/>: the visitor's IP country (null when
+/// Answer of <see cref="FoxLogin.Frontend.FoxLoginFrontend.CheckIpAsync"/>: the visitor's IP country (null when
 /// unknown) and whether the application lets them sign up / sign in from there.
 /// </summary>
 public sealed record IpCheckResult

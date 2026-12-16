@@ -33,6 +33,69 @@ public sealed record AppConfig
     /// <summary>Users live in their country's region: hosts per region and the country → region map. Null on older servers.</summary>
     [JsonPropertyName("regions")]
     public RegionMap? Regions { get; init; }
+
+    /// <summary>How people join: <c>public</c> or <c>invitation_only</c> (hide the sign-up form; people join with <see cref="FoxLoginClient.AcceptInvitationAsync"/>). Null on older servers.</summary>
+    [JsonPropertyName("sign_up")]
+    public SignUpSettings? SignUp { get; init; }
+
+    /// <summary>How a password reset works: <c>code</c> or <c>link</c> (the email links to your page). Null on older servers.</summary>
+    [JsonPropertyName("password_reset")]
+    public PasswordResetSettings? PasswordReset { get; init; }
+
+    /// <summary>
+    /// Which identifiers sign-up takes (email / phone / username: off, optional or required) and
+    /// the calling code the sign-in box adds to a national number. Null on older servers (email only).
+    /// </summary>
+    [JsonPropertyName("identifiers")]
+    public IdentifierSettings? Identifiers { get; init; }
+
+    /// <summary>Whether passkeys are on. Null on older servers.</summary>
+    [JsonPropertyName("passkeys")]
+    public PasskeySettings? Passkeys { get; init; }
+}
+
+/// <summary>
+/// The <c>identifiers</c> object of <c>GET /v1/client/app</c>. Each mode is <c>off</c>,
+/// <c>optional</c> or <c>required</c>; a user gives at least one enabled identifier.
+/// </summary>
+public sealed record IdentifierSettings
+{
+    [JsonPropertyName("email")]
+    public string Email { get; init; } = "required";
+
+    [JsonPropertyName("phone")]
+    public string Phone { get; init; } = "off";
+
+    [JsonPropertyName("username")]
+    public string Username { get; init; } = "off";
+
+    /// <summary>Digits (e.g. <c>90</c>) the sign-in box adds to a national number, or null.</summary>
+    [JsonPropertyName("default_calling_code")]
+    public string? DefaultCallingCode { get; init; }
+}
+
+public sealed record SignUpSettings
+{
+    /// <summary><c>public</c> or <c>invitation_only</c>.</summary>
+    [JsonPropertyName("mode")]
+    public string Mode { get; init; } = "public";
+}
+
+public sealed record PasswordResetSettings
+{
+    /// <summary><c>code</c> or <c>link</c>.</summary>
+    [JsonPropertyName("method")]
+    public string Method { get; init; } = "code";
+}
+
+public sealed record PasskeySettings
+{
+    [JsonPropertyName("enabled")]
+    public bool Enabled { get; init; }
+
+    /// <summary>The WebAuthn relying party id.</summary>
+    [JsonPropertyName("rp_id")]
+    public string? RpId { get; init; }
 }
 
 /// <summary>
@@ -60,12 +123,39 @@ public sealed record SignInMethods
 
     [JsonPropertyName("email_code")]
     public bool EmailCode { get; init; }
+
+    /// <summary>Magic links are on (false on older servers).</summary>
+    [JsonPropertyName("magic_link")]
+    public bool MagicLink { get; init; }
+
+    /// <summary>
+    /// People may sign in with their username instead of their email (pass it to
+    /// <see cref="FoxLogin.Frontend.FoxLoginFrontend.SignInWithIdentifierAsync"/>). False on older servers.
+    /// </summary>
+    [JsonPropertyName("username")]
+    public bool Username { get; init; }
+
+    /// <summary>Sign-in with an SMS code (phone identifiers) is on. False on older servers.</summary>
+    [JsonPropertyName("sms")]
+    public bool Sms { get; init; }
 }
 
 public sealed record AppProviders
 {
     [JsonPropertyName("google")]
     public ProviderState Google { get; init; } = new();
+
+    /// <summary>Null on older servers.</summary>
+    [JsonPropertyName("microsoft")]
+    public ProviderState? Microsoft { get; init; }
+
+    /// <summary>Null on older servers.</summary>
+    [JsonPropertyName("github")]
+    public ProviderState? Github { get; init; }
+
+    /// <summary>Null on older servers.</summary>
+    [JsonPropertyName("apple")]
+    public ProviderState? Apple { get; init; }
 }
 
 public sealed record ProviderState
@@ -84,7 +174,11 @@ public sealed record UserFields
     public List<CustomField> Custom { get; init; } = new();
 }
 
-/// <summary><see cref="Mode"/> is <c>off</c>, <c>optional</c> or <c>required</c>.</summary>
+/// <summary>
+/// <see cref="Mode"/> is <c>off</c>, <c>optional</c> or <c>required</c> (<c>on</c> is read as
+/// <c>optional</c>: see <see cref="Normalized"/>). <c>email</c> is a field key too: its mode
+/// says whether sign-up asks for an email.
+/// </summary>
 public sealed record FieldRule
 {
     [JsonPropertyName("mode")]
@@ -92,6 +186,10 @@ public sealed record FieldRule
 
     [JsonPropertyName("editable")]
     public bool Editable { get; init; }
+
+    /// <summary><see cref="Mode"/> with the <c>on</c> alias read as <c>optional</c>.</summary>
+    [JsonIgnore]
+    public string Normalized => Mode == "on" ? "optional" : Mode;
 }
 
 /// <summary>
@@ -117,4 +215,8 @@ public sealed record CustomField
 
     [JsonPropertyName("options")]
     public List<string>? Options { get; init; }
+
+    /// <summary>When the field was turned off (RFC 3339), or null. It can be deleted 30 days later (<c>422 custom_field_not_deletable</c> before).</summary>
+    [JsonPropertyName("off_since")]
+    public string? OffSince { get; init; }
 }
