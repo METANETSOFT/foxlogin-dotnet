@@ -460,7 +460,7 @@ public class DiscoveryVerifierTests
             "https://us1.auth.foxlogin.app/.well-known/jwks.json" => (200, Jwks("us-v1")),
             _ => (404, null),
         };
-        var options = new VerifyOptions { HttpClient = new HttpClient(net) };
+        var options = new VerifyOptions { MultiApp = true, HttpClient = new HttpClient(net) };
 
         var claims = await FoxLoginTokenVerifier.VerifyTokenAsync(Token("us-v1", issuer), options);
         Assert.Equal("US", claims.Rgn);
@@ -470,7 +470,7 @@ public class DiscoveryVerifierTests
         var wrong = await Assert.ThrowsAsync<FoxLoginError>(() => FoxLoginTokenVerifier.VerifyTokenAsync(Token("us-v1", FoxLoginTokenVerifier.Issuer), options));
         Assert.Equal("invalid_token", wrong.Code);
         // The issuer option still overrides.
-        await FoxLoginTokenVerifier.VerifyTokenAsync(Token("us-v1", FoxLoginTokenVerifier.Issuer), new VerifyOptions { HttpClient = new HttpClient(net), Issuer = FoxLoginTokenVerifier.Issuer });
+        await FoxLoginTokenVerifier.VerifyTokenAsync(Token("us-v1", FoxLoginTokenVerifier.Issuer), new VerifyOptions { MultiApp = true, HttpClient = new HttpClient(net), Issuer = FoxLoginTokenVerifier.Issuer });
     }
 
     [Fact]
@@ -482,7 +482,7 @@ public class DiscoveryVerifierTests
             "https://us1.auth.foxlogin.app/.well-known/jwks.json" => (200, Jwks("us-v1")),
             _ => (200, new { keys = Array.Empty<object>() }),
         };
-        var options = new VerifyOptions { HttpClient = new HttpClient(net) };
+        var options = new VerifyOptions { MultiApp = true, HttpClient = new HttpClient(net) };
 
         await Assert.ThrowsAsync<FoxLoginError>(() => FoxLoginTokenVerifier.VerifyTokenAsync(Token("us-v1", FoxLoginTokenVerifier.Issuer), options));
         net.DocJson = DocWithUs(FoxLoginTokenVerifier.Issuer).ToJsonString();
@@ -499,7 +499,7 @@ public class DiscoveryVerifierTests
     {
         var net = new DiscoveryNet { Api = r => (200, Jwks("k1")) };
         await FoxLoginTokenVerifier.VerifyTokenAsync(Token("k1", FoxLoginTokenVerifier.Issuer),
-            new VerifyOptions { JwksUrl = "https://keys.example.com/jwks.json", HttpClient = new HttpClient(net) });
+            new VerifyOptions { MultiApp = true, JwksUrl = "https://keys.example.com/jwks.json", HttpClient = new HttpClient(net) });
         Assert.Empty(net.DocRequests);
     }
 
@@ -508,7 +508,7 @@ public class DiscoveryVerifierTests
     {
         var net = new DiscoveryNet { DocStatus = 503 };
         net.Api = r => Url(r) == "https://api.foxlogin.app/.well-known/jwks.json" ? (200, Jwks("eu-v1")) : (404, null);
-        await FoxLoginTokenVerifier.VerifyTokenAsync(Token("eu-v1", FoxLoginTokenVerifier.Issuer), new VerifyOptions { HttpClient = new HttpClient(net) });
+        await FoxLoginTokenVerifier.VerifyTokenAsync(Token("eu-v1", FoxLoginTokenVerifier.Issuer), new VerifyOptions { MultiApp = true, HttpClient = new HttpClient(net) });
     }
 
     private static string Url(CapturedRequest r) => r.Uri.GetLeftPart(UriPartial.Path);

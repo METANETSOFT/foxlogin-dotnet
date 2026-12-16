@@ -63,6 +63,7 @@ public sealed class FoxLoginAuthenticationOptions : AuthenticationSchemeOptions
     internal VerifyOptions ToVerifyOptions() => new()
     {
         ApplicationId = MultiApp && string.IsNullOrEmpty(ApplicationId) ? null : ApplicationId,
+        MultiApp = MultiApp && string.IsNullOrEmpty(ApplicationId),
         DiscoveryUrl = DiscoveryUrl,
         Issuer = Issuer,
         JwksUrl = JwksUrl,

@@ -38,8 +38,23 @@ public sealed class VerifyOptions
     /// <summary>Reads an environment variable (tests); default <see cref="Environment.GetEnvironmentVariable(string)"/>.</summary>
     internal Func<string, string?>? GetEnvironmentVariable { get; init; }
 
-    /// <summary>Reject tokens of other applications.</summary>
+    /// <summary>
+    /// Required by default (fox-operations#3960): every application in a region signs with the
+    /// same region key, so a valid signature alone never says which application issued a token.
+    /// The token's audience (<c>aud</c>, falling back to the older <c>app</c> claim) must equal
+    /// this, or verification fails with <c>401 wrong_application</c>. Leave it null and set
+    /// <see cref="MultiApp"/> instead for a backend that deliberately serves more than one of your
+    /// own applications and compares <see cref="Models.SessionClaims.AudienceOrApp"/> itself.
+    /// With neither, verification fails with <c>401 missing_application_id</c>.
+    /// </summary>
     public string? ApplicationId { get; init; }
+
+    /// <summary>
+    /// Explicitly opts out of the <see cref="ApplicationId"/> requirement, for a backend that
+    /// serves more than one of its own applications and checks the audience itself. The token is
+    /// still verified; comparing its audience is then the caller's job.
+    /// </summary>
+    public bool MultiApp { get; init; }
 
     /// <summary>
     /// The algorithm your application signs its tokens with (its <c>token_alg</c>, see

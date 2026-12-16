@@ -78,7 +78,7 @@ public class FoxLoginTokenVerifierTests
             exp = now + 600,
         });
 
-        var claims = await FoxLoginTokenVerifier.VerifyTokenAsync(token, new VerifyOptions { Keys = Keys() });
+        var claims = await FoxLoginTokenVerifier.VerifyTokenAsync(token, new VerifyOptions { MultiApp = true, Keys = Keys() });
         Assert.Equal("usr_eu_1", claims.Sub);
         Assert.Equal("EU", claims.Rgn);
     }
@@ -104,6 +104,75 @@ public class FoxLoginTokenVerifierTests
         Assert.Equal("wrong_application", error.Code);
     }
 
+    // fox-operations#3960: every application of a region signs with the same key, so the
+    // application must be checked by default.
+    private string AppToken(string app, string? aud)
+    {
+        var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        var claims = new Dictionary<string, object?>
+        {
+            ["iss"] = FoxLoginTokenVerifier.Issuer,
+            ["sub"] = "usr_eu1_1",
+            ["rgn"] = "EU",
+            ["app"] = app,
+            ["sid"] = "ses_1",
+            ["labels"] = new Dictionary<string, string> { ["role"] = "admin" },
+            ["iat"] = now,
+            ["exp"] = now + 600,
+        };
+        if (aud is not null) claims["aud"] = aud;
+        return Sign(claims);
+    }
+
+    [Fact]
+    public async Task RequiresAnApplicationIdByDefault()
+    {
+        var error = await Assert.ThrowsAsync<FoxLoginError>(() =>
+            FoxLoginTokenVerifier.VerifyTokenAsync(AppToken("app_attacker", "app_attacker"), new VerifyOptions { Keys = Keys() }));
+        Assert.Equal(401, error.Status);
+        Assert.Equal(FoxLoginErrorCodes.MissingApplicationId, error.Code);
+    }
+
+    [Fact]
+    public async Task RejectsAnotherTenantsTokenByAudience()
+    {
+        var error = await Assert.ThrowsAsync<FoxLoginError>(() =>
+            FoxLoginTokenVerifier.VerifyTokenAsync(AppToken("app_attacker", "app_attacker"),
+                new VerifyOptions { Keys = Keys(), ApplicationId = "app_victim" }));
+        Assert.Equal("wrong_application", error.Code);
+    }
+
+    [Fact]
+    public async Task ComparesAudBeforeApp()
+    {
+        var error = await Assert.ThrowsAsync<FoxLoginError>(() =>
+            FoxLoginTokenVerifier.VerifyTokenAsync(AppToken("app_victim", "app_attacker"),
+                new VerifyOptions { Keys = Keys(), ApplicationId = "app_victim" }));
+        Assert.Equal("wrong_application", error.Code);
+
+        var claims = await FoxLoginTokenVerifier.VerifyTokenAsync(AppToken("app_victim", "app_victim"),
+            new VerifyOptions { Keys = Keys(), ApplicationId = "app_victim" });
+        Assert.Equal("app_victim", claims.Aud);
+        Assert.Equal("app_victim", claims.AudienceOrApp);
+    }
+
+    [Fact]
+    public async Task FallsBackToAppForTokensWithoutAud()
+    {
+        var claims = await FoxLoginTokenVerifier.VerifyTokenAsync(AppToken("app_1", null),
+            new VerifyOptions { Keys = Keys(), ApplicationId = "app_1" });
+        Assert.Null(claims.Aud);
+        Assert.Equal("app_1", claims.AudienceOrApp);
+    }
+
+    [Fact]
+    public async Task MultiAppOptsOutExplicitly()
+    {
+        var claims = await FoxLoginTokenVerifier.VerifyTokenAsync(AppToken("app_2", "app_2"),
+            new VerifyOptions { Keys = Keys(), MultiApp = true });
+        Assert.Equal("app_2", claims.AudienceOrApp);
+    }
+
     [Fact]
     public async Task RejectsAWrongIssuer()
     {
@@ -121,7 +190,7 @@ public class FoxLoginTokenVerifierTests
         });
 
         var error = await Assert.ThrowsAsync<FoxLoginError>(() =>
-            FoxLoginTokenVerifier.VerifyTokenAsync(token, new VerifyOptions { Keys = Keys() }));
+            FoxLoginTokenVerifier.VerifyTokenAsync(token, new VerifyOptions { MultiApp = true, Keys = Keys() }));
         Assert.Equal("invalid_token", error.Code);
     }
 
@@ -138,7 +207,7 @@ public class FoxLoginTokenVerifierTests
         var token = $"{header}.{payload}.";
 
         var error = await Assert.ThrowsAsync<FoxLoginError>(() =>
-            FoxLoginTokenVerifier.VerifyTokenAsync(token, new VerifyOptions { Keys = Keys() }));
+            FoxLoginTokenVerifier.VerifyTokenAsync(token, new VerifyOptions { MultiApp = true, Keys = Keys() }));
         Assert.Equal("invalid_token", error.Code);
     }
 
@@ -149,7 +218,7 @@ public class FoxLoginTokenVerifierTests
         var token = Sign(new { iss = FoxLoginTokenVerifier.Issuer, sub = "x", exp = now + 600 }, alg: "HS256");
 
         var error = await Assert.ThrowsAsync<FoxLoginError>(() =>
-            FoxLoginTokenVerifier.VerifyTokenAsync(token, new VerifyOptions { Keys = Keys() }));
+            FoxLoginTokenVerifier.VerifyTokenAsync(token, new VerifyOptions { MultiApp = true, Keys = Keys() }));
         Assert.Equal("invalid_token", error.Code);
     }
 
@@ -170,7 +239,7 @@ public class FoxLoginTokenVerifierTests
             req = new[] { "data_required", "verification_required" },
         });
 
-        var error = await Assert.ThrowsAsync<FoxLoginError>(() => FoxLoginTokenVerifier.VerifyTokenAsync(token, new VerifyOptions { Keys = Keys() }));
+        var error = await Assert.ThrowsAsync<FoxLoginError>(() => FoxLoginTokenVerifier.VerifyTokenAsync(token, new VerifyOptions { MultiApp = true, Keys = Keys() }));
         Assert.Equal((403, FoxLoginErrorCodes.RequirementsPending), (error.Status, error.Code));
         Assert.Equal(new[] { "data_required", "verification_required" }, (string[])error.Details["requirements"]!);
     }
@@ -195,7 +264,7 @@ public class FoxLoginTokenVerifierTests
             req = Array.Empty<string>(),
         });
 
-        var claims = await FoxLoginTokenVerifier.VerifyTokenAsync(token, new VerifyOptions { Keys = Keys() });
+        var claims = await FoxLoginTokenVerifier.VerifyTokenAsync(token, new VerifyOptions { MultiApp = true, Keys = Keys() });
         Assert.Null(claims.Email);
         Assert.Null(claims.EmailVerified);
         Assert.Equal("+905321234567", claims.PhoneNumber);

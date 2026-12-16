@@ -18,6 +18,20 @@ public sealed record SessionClaims
     [JsonPropertyName("app")]
     public string App { get; init; } = "";
 
+    /// <summary>
+    /// The application this token was issued for (fox-operations#3960). Null on tokens signed
+    /// before this claim existed; the verifier then falls back to <see cref="App"/>.
+    /// </summary>
+    [JsonPropertyName("aud")]
+    public string? Aud { get; init; }
+
+    /// <summary>
+    /// The audience compared against <see cref="VerifyOptions.ApplicationId"/>: <see cref="Aud"/>,
+    /// or <see cref="App"/> for a token signed before <c>aud</c> existed.
+    /// </summary>
+    [JsonIgnore]
+    public string AudienceOrApp => string.IsNullOrEmpty(Aud) ? App : Aud;
+
     [JsonPropertyName("sid")]
     public string Sid { get; init; } = "";
 

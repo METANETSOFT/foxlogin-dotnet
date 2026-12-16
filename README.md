@@ -430,9 +430,16 @@ try
 }
 catch (FoxLoginError e)
 {
-    // e.Code: "invalid_token" | "wrong_application" (401), "requirements_pending" (403)
+    // e.Code: "invalid_token" | "wrong_application" | "missing_application_id" (401),
+    // "requirements_pending" (403)
 }
 ```
+
+`ApplicationId` is required: every application of a region signs with the same key, so the
+token's audience (`aud`, or `app` on older tokens) must be compared with your application.
+Without it verification fails with `401 missing_application_id`. A backend that deliberately
+accepts tokens of several of its own applications sets `MultiApp = true` instead and checks
+`claims.AudienceOrApp` itself.
 
 Tokens are signed with Ed25519 (`EdDSA`) or ML-DSA-44 (`ML-DSA-44`, FIPS 204, keys of type
 `AKP` as in RFC 9964), depending on the application. The key is picked by the token's `kid` from

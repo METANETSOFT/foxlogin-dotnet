@@ -144,7 +144,7 @@ public class BaseUrlEnvTests
         var net = new DiscoveryNet { DocJson = LocalDoc() };
         net.Api = r => Url(r) == Root + "/.well-known/jwks.json" ? (200, jwks) : (404, null);
 
-        var claims = await FoxLoginTokenVerifier.VerifyTokenAsync(token, new VerifyOptions { HttpClient = new HttpClient(net), GetEnvironmentVariable = Env(Root) });
+        var claims = await FoxLoginTokenVerifier.VerifyTokenAsync(token, new VerifyOptions { MultiApp = true, HttpClient = new HttpClient(net), GetEnvironmentVariable = Env(Root) });
         Assert.Equal("usr_1", claims.Sub);
         Assert.Equal(Root + DiscoveryNet.DocPath, net.DocRequests.Single().Uri.ToString());
     }

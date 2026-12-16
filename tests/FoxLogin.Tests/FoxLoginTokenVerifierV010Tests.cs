@@ -52,6 +52,7 @@ public class FoxLoginTokenVerifierV010Tests
         VerificationKeys = FoxLoginTokenVerifier.ParseJwksKeys(JwksJson()),
         Algorithm = algorithm,
         ApplicationId = applicationId,
+        MultiApp = applicationId is null,
     };
 
     private static Dictionary<string, object?> Claims(Dictionary<string, object?>? extra = null)
@@ -234,7 +235,7 @@ public class FoxLoginTokenVerifierV010Tests
     {
         var jwksUrl = "https://jwks.test/" + Guid.NewGuid().ToString("N") + "/jwks.json";
         var handler = new FakeHttpMessageHandler().On(new Uri(jwksUrl).AbsolutePath, _ => new FakeResponse(HttpStatusCode.OK, JsonDocument.Parse(JwksJson()).RootElement));
-        var options = new VerifyOptions { JwksUrl = jwksUrl, HttpClient = handler.ToHttpClient() };
+        var options = new VerifyOptions { MultiApp = true, JwksUrl = jwksUrl, HttpClient = handler.ToHttpClient() };
 
         await FoxLoginTokenVerifier.VerifyTokenAsync(Token("ML-DSA-44", MlKid, Claims()), options);
         await FoxLoginTokenVerifier.VerifyTokenAsync(Token("EdDSA", EdKid, Claims()), options);
@@ -254,7 +255,7 @@ public class FoxLoginTokenVerifierV010Tests
         // A failing endpoint is reported, not a crash.
         var down = new FakeHttpMessageHandler();
         var e = await Assert.ThrowsAsync<FoxLoginError>(() => FoxLoginTokenVerifier.VerifyTokenAsync(
-            Token("EdDSA", EdKid, Claims()), new VerifyOptions { JwksUrl = "https://jwks.test/down/" + Guid.NewGuid().ToString("N"), HttpClient = down.ToHttpClient() }));
+            Token("EdDSA", EdKid, Claims()), new VerifyOptions { MultiApp = true, JwksUrl = "https://jwks.test/down/" + Guid.NewGuid().ToString("N"), HttpClient = down.ToHttpClient() }));
         Assert.Equal("jwks_fetch_failed", e.Code);
     }
 

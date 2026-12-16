@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+### Security fix (fox-operations#3960): `ApplicationId` is required by default
+
+Every application in a region signs session tokens with the same region key, so a valid
+signature alone never proved which application issued a token. `VerifyTokenAsync` /
+`FoxLoginTokens.VerifyAsync` only compared the token's application when `VerifyOptions.ApplicationId`
+was set; the default accepted any application's token. A free account could mint a token on its
+own application with labels like `{"role": "admin"}` or a spoofed email, and a backend that did
+not set `ApplicationId` would accept it. Fox Login's own servers were not affected.
+
+**Breaking changes**
+
+- Verification now fails with `401 missing_application_id`
+  (`FoxLoginErrorCodes.MissingApplicationId`) unless `VerifyOptions.ApplicationId` is set
+  (recommended) or `VerifyOptions.MultiApp = true` opts out explicitly for a backend that serves
+  more than one of its own applications and checks the audience itself.
+- New `SessionClaims.Aud` (nullable) and `SessionClaims.AudienceOrApp`: the application is
+  compared on `aud`, falling back to `app` for tokens signed before `aud` existed.
+- `FoxLogin.AspNetCore` passes `MultiApp` through to the verifier.
+- Migration: add `ApplicationId = "<your app id>"` to every `VerifyOptions`.
+
 ### Application update carries every setting
 
 - `UpdateApplicationRequest` carries every setting `PATCH /v1/applications/{app_id}` accepts,

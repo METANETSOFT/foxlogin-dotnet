@@ -15,6 +15,12 @@ public static class FoxLoginErrorCodes
     /// <summary>403: a requirements (restricted) token was used where a full session is needed.</summary>
     public const string RequirementsPending = "requirements_pending";
 
+    /// <summary>
+    /// 401: <see cref="VerifyOptions.ApplicationId"/> is required by default (fox-operations#3960)
+    /// and was not set; pass it, or set <see cref="VerifyOptions.MultiApp"/> to opt out explicitly.
+    /// </summary>
+    public const string MissingApplicationId = "missing_application_id";
+
     /// <summary>409: the value belongs to another account.</summary>
     public const string IdentifierTaken = "identifier_taken";
 

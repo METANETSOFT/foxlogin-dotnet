@@ -116,9 +116,18 @@ public static class FoxLoginTokenVerifier
                 details: new Dictionary<string, object?> { ["requirements"] = claims.Req.ToArray() });
         }
 
-        if (options.ApplicationId is not null && claims.App != options.ApplicationId)
+        if (options.ApplicationId is not null)
         {
-            throw new FoxLoginError(401, "wrong_application", "The token belongs to another application.");
+            if (claims.AudienceOrApp != options.ApplicationId)
+            {
+                throw new FoxLoginError(401, "wrong_application", "The token belongs to another application.");
+            }
+        }
+        else if (!options.MultiApp)
+        {
+            throw new FoxLoginError(401, FoxLoginErrorCodes.MissingApplicationId,
+                "Set VerifyOptions.ApplicationId (or MultiApp = true if this backend deliberately serves " +
+                "more than one of your applications and checks the audience itself).");
         }
 
         return claims;
