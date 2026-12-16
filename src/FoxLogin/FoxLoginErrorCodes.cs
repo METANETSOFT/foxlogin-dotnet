@@ -18,8 +18,20 @@ public static class FoxLoginErrorCodes
     /// <summary>409: the value belongs to another account.</summary>
     public const string IdentifierTaken = "identifier_taken";
 
-    /// <summary>409: email, phone or username cannot be changed through the profile; use the identifier calls.</summary>
+    /// <summary>
+    /// 409 (Management API): a user update cannot change email, phone or username; the owner uses
+    /// the user identifier calls (no codes, no 2FA).
+    /// </summary>
     public const string IdentifierChangeRequired = "identifier_change_required";
+
+    /// <summary>
+    /// 409 (end user): email, phone or username cannot be changed through the profile; start an
+    /// identifier change. <c>Details["field"]</c> (<c>email</c>, <c>phone</c> or <c>username</c>),
+    /// <c>Details["factors"]</c> (the strong factors the account has, e.g. <c>totp</c>,
+    /// <c>passkey</c>, <c>recovery_code</c>; empty means set one up first) and
+    /// <c>Details["steps"]</c> (<c>["factor", "new_code"]</c>).
+    /// </summary>
+    public const string IdentifierChange2faRequired = "identifier_change_2fa_required";
 
     /// <summary>409: the account's last identifier cannot be deleted.</summary>
     public const string LastIdentifier = "last_identifier";

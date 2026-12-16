@@ -219,6 +219,7 @@ public sealed class FoxLoginClient : FoxLoginFrontend
         FoxLoginIdentifiers.StartIdentifierChangeAsync(this, request, requirementsToken, cancellationToken);
 
     /// <inheritdoc cref="FoxLoginIdentifiers.SubmitOldCodeAsync"/>
+    [Obsolete("Only identifier changes started before 2026-12-15 carry an old_code step; new changes run factor then new_code.")]
     public Task<IdentifierChange?> SubmitOldCodeAsync(string changeId, string code, string? requirementsToken = null, CancellationToken cancellationToken = default) =>
         FoxLoginIdentifiers.SubmitOldCodeAsync(this, changeId, code, requirementsToken, cancellationToken);
 

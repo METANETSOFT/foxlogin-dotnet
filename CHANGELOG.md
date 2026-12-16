@@ -22,6 +22,20 @@ app setting and the `guest_disabled` / `guest_name_unavailable` errors are gone)
   (no email or phone). The app then signs in with username and password.
 - `Identifier.Source` can still be `guest` on accounts made before.
 
+### Identifier changes: strong factor instead of an old-value code
+
+- The server no longer sends a code to the old value. Adding or changing an email or phone runs
+  `factor` then `new_code`; deleting any identifier, or adding/changing a username, runs
+  `factor` only. Docs and examples updated.
+- `SubmitOldCodeAsync` (`FoxLogin.Frontend.Identifiers` and `FoxLoginClient`) is `[Obsolete]`
+  (a warning, not an error): it keeps working, but only changes started before 2026-12-15 carry
+  an `old_code` step.
+- New `FoxLoginErrorCodes.IdentifierChange2faRequired` (`identifier_change_2fa_required`, 409):
+  `UpdateProfileAsync` / `UpdateRequirementsProfileAsync` changing email, phone or username now
+  answer this (was `identifier_change_required`), with `Details["field"]`, `Details["factors"]`
+  and `Details["steps"]`. `identifier_change_required` stays for the Management API user update
+  (owners are not subject to 2FA).
+
 ### Flexible sign-in identifiers
 
 Users sign in with an email, a phone number (E.164) or a username; an account may have no email.

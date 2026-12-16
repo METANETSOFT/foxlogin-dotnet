@@ -820,7 +820,8 @@ public partial class FoxLoginFrontend
     /// required). Errors: <c>field_not_editable</c>, <c>missing_field</c>, <c>invalid_field</c>
     /// (400), <c>field_taken</c> (409), with <c>Details["field"]</c>; <c>signed_out</c> (401)
     /// without a session. Email, phone and username are identifiers and cannot be changed here
-    /// (<c>409 identifier_change_required</c>): use <c>FoxLogin.Frontend.Identifiers</c>.
+    /// (<c>409 identifier_change_2fa_required</c>, <c>Details["field"]</c>, <c>Details["factors"]</c>,
+    /// <c>Details["steps"]</c> <c>["factor", "new_code"]</c>): use <c>FoxLogin.Frontend.Identifiers</c>.
     /// </summary>
     public async Task<User> UpdateProfileAsync(string? name = null, IReadOnlyDictionary<string, object?>? profile = null, CancellationToken cancellationToken = default)
     {

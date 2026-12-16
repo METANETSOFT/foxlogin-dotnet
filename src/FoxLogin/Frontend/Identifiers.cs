@@ -10,13 +10,14 @@ namespace FoxLogin.Frontend.Identifiers;
 /// Feature unit <c>FoxLogin.Frontend.Identifiers</c>: the signed-in user manages their sign-in
 /// identifiers (emails, phone numbers, usernames). Extension methods on <see cref="FoxLoginFrontend"/>.
 ///
-/// <para>A change runs in steps (<see cref="IdentifierChange.Steps"/>): <c>old_code</c> (a code
-/// sent to the value being changed, or to an existing channel), <c>factor</c> (a strong factor:
-/// authenticator code, recovery code or passkey; SMS and email codes never count) and
-/// <c>new_code</c> (a code sent to the new value), then
-/// <see cref="ConfirmIdentifierChangeAsync"/>. The user needs a strong factor enrolled, else
-/// <c>403 strong_factor_required</c>; adding the first email or phone to an account that has
-/// none (a <c>requirements</c> sign-in) only needs <c>new_code</c>. Every method takes
+/// <para>A change runs in steps (<see cref="IdentifierChange.Steps"/>): adding or changing an email
+/// or phone runs <c>factor</c> (a strong factor: authenticator code, recovery code or passkey; SMS
+/// and email codes never count) then <c>new_code</c> (a code sent to the new value once the factor
+/// is done), then <see cref="ConfirmIdentifierChangeAsync"/>; deleting any identifier, or adding or
+/// changing a username, runs <c>factor</c> only. No code goes to the old value: the strong factor
+/// proves the account. The user needs a strong factor enrolled, else
+/// <c>403 strong_factor_required</c>; adding the first email or phone to an account with no
+/// verified channel (a <c>requirements</c> sign-in) only needs <c>new_code</c>. Every method takes
 /// an optional requirements token (from a <c>requirements</c> sign-in) used instead of the session.</para>
 ///
 /// Errors: <c>identifiers_frozen</c> (423), <c>last_identifier</c>, <c>required_identifier</c>,
@@ -48,7 +49,7 @@ public static class FoxLoginIdentifiers
 
     /// <summary>
     /// Starts adding, changing or deleting an identifier (<c>POST /v1/client/identifiers/changes</c>).
-    /// When the change needs <c>old_code</c>, that code is sent at once.
+    /// Nothing is sent to the old value.
     /// </summary>
     public static async Task<IdentifierChange> StartIdentifierChangeAsync(this FoxLoginFrontend fox, IdentifierChangeRequest request, string? requirementsToken = null,
         CancellationToken cancellationToken = default)
@@ -60,7 +61,12 @@ public static class FoxLoginIdentifiers
         return ChangeOf(answer) ?? throw FoxLoginFrontend.EmptyResponse();
     }
 
-    /// <summary>The <c>old_code</c> step: the code sent to the current value. Returns the change as it stands when the server sends it.</summary>
+    /// <summary>
+    /// The legacy <c>old_code</c> step: the code sent to the current value. Returns the change as
+    /// it stands when the server sends it. Deprecated: the server no longer creates this step;
+    /// only changes started before 2026-12-15 carry one.
+    /// </summary>
+    [Obsolete("Only identifier changes started before 2026-12-15 carry an old_code step; new changes run factor then new_code.")]
     public static async Task<IdentifierChange?> SubmitOldCodeAsync(this FoxLoginFrontend fox, string changeId, string code, string? requirementsToken = null,
         CancellationToken cancellationToken = default) =>
         ChangeOf(await fox.BearerCallAsync<JsonElement>("client.identifiers.changes.old_code", Change(changeId), new { code }, requirementsToken, cancellationToken).ConfigureAwait(false));
@@ -73,7 +79,8 @@ public static class FoxLoginIdentifiers
 
     /// <summary>
     /// The <c>factor</c> step: an authenticator code, a recovery code or a passkey assertion.
-    /// Once <c>old_code</c> and <c>factor</c> are done the server sends the code to the new value.
+    /// Once the factor is done and the change has a <c>new_code</c> step, the server sends the
+    /// code to the new value.
     /// </summary>
     public static async Task<IdentifierChange?> SubmitFactorAsync(this FoxLoginFrontend fox, string changeId, StrongFactor factor, string? requirementsToken = null,
         CancellationToken cancellationToken = default) =>

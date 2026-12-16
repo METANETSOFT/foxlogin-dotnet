@@ -218,7 +218,7 @@ public partial class FoxLoginFrontend
     /// <summary>
     /// Fills the missing user fields of a <c>requirements</c> sign-in (<c>data_required</c>) with
     /// the requirements token. Email, phone and username cannot be set here
-    /// (<c>409 identifier_change_required</c>): use the identifier calls with the token.
+    /// (<c>409 identifier_change_2fa_required</c>): use the identifier calls with the token.
     /// </summary>
     public async Task<User> UpdateRequirementsProfileAsync(string requirementsToken, string? name = null, IReadOnlyDictionary<string, object?>? profile = null,
         CancellationToken cancellationToken = default)
