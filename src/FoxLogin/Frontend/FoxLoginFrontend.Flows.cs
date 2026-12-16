@@ -19,7 +19,7 @@ public partial class FoxLoginFrontend
 {
     internal static readonly string[] SocialProviders = { "google", "microsoft", "github", "apple" };
     internal static readonly string[] HostedPages = { "sign-in", "sign-up", "reset-password" };
-    private static readonly Regex TokenRegionPattern = new(@"^(prt|fit)_([a-z]{2})_", RegexOptions.Compiled);
+    private static readonly Regex TokenRegionPattern = new(@"^(prt|fit)_([a-z]{2})(?:[1-9][0-9]*)?_", RegexOptions.Compiled);
 
     internal static FoxLoginError EmptyResponse() => new(0, "empty_response", "The server returned an empty response.");
 

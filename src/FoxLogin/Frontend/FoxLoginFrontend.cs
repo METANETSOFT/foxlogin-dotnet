@@ -432,7 +432,7 @@ public partial class FoxLoginFrontend
         return await SessionHostAsync(CurrentSession(), cancellationToken).ConfigureAwait(false);
     }
 
-    private static readonly Regex UserRegionPattern = new(@"^usr_([a-z]{2})_", RegexOptions.Compiled);
+    private static readonly Regex UserRegionPattern = new(@"^usr_([a-z]{2})(?:[1-9][0-9]*)?_", RegexOptions.Compiled);
 
     /// <summary>
     /// The region the signed-in account lives in: the user's <c>region</c>, else the <c>rgn</c>
