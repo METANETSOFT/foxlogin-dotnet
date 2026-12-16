@@ -7,7 +7,7 @@
     <LangVersion>latest</LangVersion>
 
     <PackageId>FoxLogin.AspNetCore</PackageId>
-    <Version>0.11.0-beta.1</Version>
+    <Version>0.12.0</Version>
     <Authors>METANETSOFT</Authors>
     <Description>ASP.NET Core integration for the Fox Login .NET SDK: an authentication handler that verifies the Fox Login session token, label and fresh-sign-in authorization requirements, and the standard 401/403 JSON answers. Optional: the FoxLogin package does not depend on ASP.NET Core.</Description>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>

@@ -11,7 +11,7 @@ dotnet add package FoxLogin
 
 Targets `net8.0`. Ed25519 verification is provided by `NSec.Cryptography` (bundles libsodium
 natively, no system package required) and ML-DSA-44 verification by `BouncyCastle.Cryptography`
-(managed code). This is a pre-release: `dotnet add package FoxLogin --prerelease`.
+(managed code).
 
 ## Two entry points: frontend and server
 
@@ -592,7 +592,7 @@ A separate package. `FoxLogin` itself does not reference ASP.NET Core, so consol
 and MAUI clients that only install `FoxLogin` never build or ship any of it.
 
 ```bash
-dotnet add package FoxLogin.AspNetCore --prerelease
+dotnet add package FoxLogin.AspNetCore
 ```
 
 It adds an authentication handler that reads the access token from `Authorization: Bearer …`,
