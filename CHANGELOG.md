@@ -36,6 +36,23 @@ app setting and the `guest_disabled` / `guest_name_unavailable` errors are gone)
   and `Details["steps"]`. `identifier_change_required` stays for the Management API user update
   (owners are not subject to 2FA).
 
+### New package: `FoxLogin.AspNetCore`
+
+ASP.NET Core integration as a separate package, so `FoxLogin` keeps no ASP.NET Core dependency
+and apps that do not use it never build it.
+
+- `services.AddFoxLogin(o => o.ApplicationId = "app_…")` / `AuthenticationBuilder.AddFoxLogin`:
+  an authentication handler that reads the token from `Authorization: Bearer` or the
+  `foxlogin_token` cookie, verifies it with `FoxLoginTokenVerifier`, and answers challenges with
+  `401 {"error": {"code", "message"}}` (`403 requirements_pending` for a restricted token) and
+  forbids with `403`. `ApplicationId` is required unless `MultiApp` is set.
+- `HttpContext.GetFoxUser()`, claims for `sub`/`sid`/`app`/identifiers/labels, the `role` label as
+  role claims.
+- `RequireFoxLogin(...)` for endpoints, `RequireFoxLabel` (403 `forbidden`) and
+  `RequireFreshFoxAuth` (403 `step_up_required`) policy requirements, and `UseFoxLoginRequired()`
+  middleware for a branch.
+- README: the hand-written ASP.NET Core middleware sample is replaced by the package.
+
 ### Flexible sign-in identifiers
 
 Users sign in with an email, a phone number (E.164) or a username; an account may have no email.
