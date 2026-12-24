@@ -16,13 +16,18 @@ namespace FoxLogin.Frontend.Hosted;
 /// </summary>
 public static class FoxLoginHosted
 {
-    /// <summary>A random PKCE code verifier (43 characters) and its S256 challenge, for the hosted pages.</summary>
+    /// <summary>
+    /// A random PKCE code verifier (43 characters) and its S256 challenge, for the hosted pages and
+    /// for magic links whose verifier the application keeps itself.
+    /// </summary>
     public static Pkce CreatePkce()
     {
         var verifier = Base64Url.Encode(RandomNumberGenerator.GetBytes(32));
-        var challenge = Base64Url.Encode(SHA256.HashData(Encoding.ASCII.GetBytes(verifier)));
-        return new Pkce(verifier, challenge);
+        return new Pkce(verifier, S256(verifier));
     }
+
+    /// <summary>The PKCE S256 challenge of a verifier: base64url (no padding) of its SHA-256.</summary>
+    internal static string S256(string codeVerifier) => Base64Url.Encode(SHA256.HashData(Encoding.ASCII.GetBytes(codeVerifier)));
 
     /// <summary>
     /// The URL of a page Fox Login hosts for the application; redirect the browser to it.

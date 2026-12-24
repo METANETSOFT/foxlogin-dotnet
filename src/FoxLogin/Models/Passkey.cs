@@ -72,8 +72,9 @@ public sealed record SmsMfaEnableResult
 }
 
 /// <summary>
-/// A PKCE pair for the hosted pages, from <see cref="FoxLoginClient.CreatePkce"/>: keep
-/// <see cref="CodeVerifier"/> (for example in the visitor's server-side session) until the
-/// return, and put <see cref="CodeChallenge"/> in <see cref="FoxLoginClient.HostedSignInUrl"/>.
+/// A PKCE pair for the hosted pages and for magic links, from <see cref="FoxLoginClient.CreatePkce"/>:
+/// keep <see cref="CodeVerifier"/> (for example in the visitor's server-side session) until the
+/// return, and put <see cref="CodeChallenge"/> in <see cref="FoxLoginClient.HostedSignInUrl"/> or
+/// <see cref="FoxLoginClient.SendMagicLinkAsync(string, string, string?, System.Threading.CancellationToken)"/>.
 /// </summary>
 public sealed record Pkce(string CodeVerifier, string CodeChallenge);

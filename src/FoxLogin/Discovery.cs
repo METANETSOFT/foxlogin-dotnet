@@ -565,6 +565,7 @@ internal static class Operations
         ["client.sign_in.email_code"] = Op("POST", "/v1/client/sign_in/email_code", "region"),
         ["client.sign_in.email_code.verify"] = Op("POST", "/v1/client/sign_in/email_code/verify", "region"),
         ["client.sign_in.magic_link"] = Op("POST", "/v1/client/sign_in/magic_link", "region"),
+        ["client.sign_in.magic_link.code"] = Op("POST", "/v1/client/sign_in/magic_link/code", "region"),
         ["client.sign_in.magic_link.verify"] = Op("POST", "/v1/client/sign_in/magic_link/verify", "region"),
         ["client.sign_in.mfa"] = Op("POST", "/v1/client/sign_in/mfa", "region"),
         ["client.sign_in.mfa.passkey"] = Op("POST", "/v1/client/sign_in/mfa/passkey", "region"),
