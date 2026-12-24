@@ -55,15 +55,18 @@ public partial class FoxLoginFrontend
 
     public string BaseUrl { get; }
     internal readonly string _key;
-    private readonly ISessionStore _store;
+    internal readonly ISessionStore _store;
     private readonly HttpClient _httpClient;
-    private readonly string _storageKey;
+    internal readonly string _storageKey;
 
     internal readonly object _sessionGate = new();
     internal StoredSession? _session;
 
     private readonly SemaphoreSlim _refreshGate = new(1, 1);
     private Task<string?>? _refreshTask;
+
+    /// <summary>One magic-link request at a time looks up or makes the stored verifier.</summary>
+    internal readonly SemaphoreSlim _magicGate = new(1, 1);
 
     private readonly object _listenersGate = new();
     private readonly List<Action<AuthState>> _listeners = new();

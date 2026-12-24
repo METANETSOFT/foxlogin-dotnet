@@ -30,7 +30,7 @@ types it reaches, so unused features are not in the output:
 | Namespace | Extension methods |
 |---|---|
 | `FoxLogin.Frontend.Social` | `GoogleSignInUrl`, `OAuthSignInUrl` (Google, Microsoft, GitHub, Apple), `HandleRedirectAsync` (social returns only), `ExchangeGoogleCodeAsync`, `CompleteGoogleSignUpAsync` |
-| `FoxLogin.Frontend.MagicLink` | `SendMagicLinkAsync`, `HandleMagicLinkRedirectAsync`, `SignInWithMagicLinkAsync` |
+| `FoxLogin.Frontend.MagicLink` | `SendMagicLinkAsync`, `HandleMagicLinkRedirectAsync`, `SignInWithMagicLinkAsync`, `SignInWithMagicLinkCodeAsync` |
 | `FoxLogin.Frontend.Passkeys` | `StartPasskeySignInAsync`, `FinishPasskeySignInAsync`, `StartPasskeyRegistrationAsync`, `FinishPasskeyRegistrationAsync`, `ListPasskeysAsync`, `RenamePasskeyAsync`, `DeletePasskeyAsync`, `StartPasskeyMfaAsync`, `FinishPasskeyMfaAsync` |
 | `FoxLogin.Frontend.Mfa` | `SetupTotpAsync`, `EnableTotpAsync`, `DisableTotpAsync`, `SendMfaSmsCodeAsync`, `SetupSmsMfaAsync`, `EnableSmsMfaAsync`, `SendSmsMfaCodeAsync`, `RemoveSmsMfaAsync`, `StepUpAsync` |
 | `FoxLogin.Frontend.Sms` | `SendSmsCodeAsync`, `SignInWithSmsAsync` |
@@ -134,10 +134,10 @@ would be treated as reuse and end the session.
 
 ### Session storage
 
-The session (refresh token, access token, user) is kept via `FoxLogin.ISessionStore`.
-`MemorySessionStore` (the default) keeps it only for the process's lifetime. Implement
-`ISessionStore` to store it anywhere else — ASP.NET Core's `IDistributedCache`, a database, an
-encrypted cookie, Keychain/Keystore on mobile via MAUI, etc.
+The session (refresh token, access token, user) and the verifier of a magic link are kept via
+`FoxLogin.ISessionStore`. `MemorySessionStore` (the default) keeps them only for the process's
+lifetime. Implement `ISessionStore` to store them anywhere else — ASP.NET Core's
+`IDistributedCache`, a database, an encrypted cookie, Keychain/Keystore on mobile via MAUI, etc.
 
 ### Where users are stored
 
@@ -222,7 +222,7 @@ if (!ip.SignUpAllowed) ShowMessage("Sign-up is not available in your country.");
 The IP is the caller's: call it from the visitor's device (a desktop or mobile app), not from
 your backend on their behalf.
 
-### Sign-up in steps, reset links, magic links and other providers
+### Sign-up in steps, reset links and other providers
 
 ```csharp
 // Sign-up in steps: the address first, then the code, then the password.
@@ -235,10 +235,6 @@ await fox.StartPasswordResetAsync("a@b.com", "https://app.example.com/reset");
 await fox.CheckPasswordResetLinkAsync(token);           // is the link still good?
 await fox.ConfirmPasswordResetLinkAsync(token, "new-secret");
 
-// Magic link: the email links back with fox_magic and fox_region; HandleRedirectAsync signs
-// in there, without a state check (the link may be opened in another browser).
-await fox.SendMagicLinkAsync("a@b.com", "https://app.example.com/callback");
-
 // Google, Microsoft, GitHub or Apple; the return is handled by HandleRedirectAsync.
 var url = fox.OAuthSignInUrl("github", "https://app.example.com/callback", state);
 ```
@@ -249,6 +245,54 @@ Any other provider throws `invalid_provider` (status 0, `Details["field"] == "pr
 `SetupSmsMfaAsync`, `EnableSmsMfaAsync`, `SendSmsMfaCodeAsync` and `RemoveSmsMfaAsync`;
 `SetupSmsMfaAsync(phone, mfaToken)` and `EnableSmsMfaAsync(code, mfaToken)` also work during a
 sign-in that returned `mfa_setup_required`.
+
+### Magic links
+
+The email carries a link to your redirect URI (with `fox_magic` and `fox_region`) and a six-digit
+code. Both work once, for 15 minutes, and only for the client that asked (PKCE, S256).
+
+**App or desktop: one client with a persistent store.** `SendMagicLinkAsync` makes the PKCE
+verifier and keeps it in the client's `ISessionStore` for 15 minutes; the sign-in calls use it and
+remove it after a successful sign-in. With the default `MemorySessionStore` the verifier is lost
+when the app restarts before the link is opened.
+
+```csharp
+var fox = new FoxLoginClient(new FoxLoginClientOptions { PublishableKey = "pk_live_eu_…", SessionStore = myStore });
+await fox.SendMagicLinkAsync("a@b.com", "https://app.example.com/callback"); // always "link_sent"
+
+// When the link opens your app or page:
+var back = await fox.HandleRedirectAsync(callbackUrl);                       // back.Status "signed_in"
+
+// The email was opened on another device: the user types its six-digit code here.
+var result = await fox.SignInWithMagicLinkCodeAsync("a@b.com", "482913");
+```
+
+Asking for another link keeps the verifier, so an earlier link still works.
+
+**Web backend: keep the verifier in the visitor's own session.** One client must not be shared by
+several visitors with the stored verifier: they would all use the same one, and a link one visitor
+asked for would sign in another. Make a pair per visitor and pass it in; the client then stores no
+verifier. The client also holds the signed-in user, so make one per request.
+
+```csharp
+var pkce = FoxLoginClient.CreatePkce();
+HttpContext.Session.SetString("magic_verifier", pkce.CodeVerifier); // server side, this visitor only
+await fox.SendMagicLinkAsync(email, "https://app.example.com/callback", pkce.CodeChallenge);
+
+// On https://app.example.com/callback, in the same visitor's session:
+var verifier = HttpContext.Session.GetString("magic_verifier");
+var back = await fox.HandleMagicLinkRedirectAsync(Request.GetDisplayUrl(), verifier);
+// or with the code from the email:
+var result = await fox.SignInWithMagicLinkCodeAsync(email, "482913", verifier);
+```
+
+| Code | Meaning |
+|---|---|
+| `link_other_browser` (400) | The link is good, but this client did not ask for it. Nobody is signed in and the link stays usable: ask the user to open it where they asked for it, or to enter the six-digit code there |
+| `magic_link_not_started` (0) | `SignInWithMagicLinkCodeAsync` without a verifier: no link was asked for here in the last 15 minutes. Nothing was sent; send a new link |
+| `invalid_link` (400) | The link was used, has expired or is wrong |
+| `invalid_code` | Wrong six-digit code |
+| `too_many_wrong_codes` | Wait `RetryAfter` seconds; the link itself keeps working |
 
 ### Passkeys
 
