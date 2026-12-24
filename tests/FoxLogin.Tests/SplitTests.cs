@@ -26,6 +26,7 @@ public class SplitTests
     private static readonly string[] FeatureMethods =
     {
         "StartPasskeyRegistrationAsync", "OAuthSignInUrl", "GoogleSignInUrl", "HandleRedirectAsync", "SendMagicLinkAsync",
+        "SignInWithMagicLinkAsync", "SignInWithMagicLinkCodeAsync",
         "SetupTotpAsync", "StepUpAsync", "SendSmsCodeAsync", "HostedSignInUrl", "AcceptInvitationAsync", "LookupInvitationAsync",
     };
 

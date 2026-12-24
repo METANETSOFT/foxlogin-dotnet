@@ -208,11 +208,14 @@ public class FoxLoginClientV010Tests
         Assert.Equal(("invalid_provider", 0, "provider"), (bad.Code, bad.Status, (string?)bad.Details["field"]));
 
         Assert.Equal("link_sent", (await fox.SendMagicLinkAsync("a@b.com", "https://app.example/cb")).Status);
-        Assert.Equal("https://app.example/cb", Str(Calls(handler, Tr + "/v1/client/sign_in/magic_link").Single(), "redirect_uri"));
+        var asked = Calls(handler, Tr + "/v1/client/sign_in/magic_link").Single();
+        Assert.Equal("https://app.example/cb", Str(asked, "redirect_uri"));
 
-        // The link may open in another browser: no state check.
-        var redirect = await fox.HandleRedirectAsync("https://app.example/cb?fox_magic=fml_1&fox_region=tr", "state-of-another-browser");
+        // Bound to this client by the stored verifier (PKCE); the state is for social returns only.
+        var redirect = await fox.HandleRedirectAsync("https://app.example/cb?fox_magic=fml_1&fox_region=tr", "state-of-a-social-sign-in");
         Assert.Equal("mfa_required", redirect!.Status);
+        var verifier = Str(Calls(handler, Tr + "/v1/client/sign_in/magic_link/verify").Single(), "code_verifier");
+        Assert.Equal(Str(asked, "code_challenge"), Base64Url.Encode(SHA256.HashData(Encoding.ASCII.GetBytes(verifier!))));
         Assert.Equal(new[] { "totp", "sms" }, redirect.SignIn!.Factors);
 
         await fox.SendMfaSmsCodeAsync("mfa_1");

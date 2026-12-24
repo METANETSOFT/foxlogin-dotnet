@@ -1,5 +1,29 @@
 # Changelog
 
+## 1.12.1 — 24 December 2026
+
+**Magic-link sign-in works again.** In 1.12.0 and earlier `SendMagicLinkAsync` failed with
+`400 invalid_code_challenge`: Fox Login ties a link to the client that asked for it (PKCE, S256)
+and the SDK did not send the challenge. Nothing breaks: every existing method keeps its signature,
+and apps with one client per user only need the new version.
+
+- `SendMagicLinkAsync` makes a PKCE verifier, keeps it for 15 minutes in the client's
+  `ISessionStore` (`foxlogin:<key prefix>:magic`) and sends its challenge.
+  `SignInWithMagicLinkAsync`, `HandleMagicLinkRedirectAsync` and
+  `FoxLoginClient.HandleRedirectAsync` send the verifier and remove it after a successful sign-in.
+  Use a persistent store when the app may restart before the link is opened.
+- New `SignInWithMagicLinkCodeAsync(email, code)`: signs in with the six-digit code from the same
+  email, for an email opened on another device. Without a live verifier it throws
+  `magic_link_not_started` (status 0) and sends nothing.
+- New overloads for applications that keep the verifier themselves (web backends):
+  `SendMagicLinkAsync(…, codeChallenge)`, `SignInWithMagicLinkAsync(…, codeVerifier)`,
+  `SignInWithMagicLinkCodeAsync(…, codeVerifier)` and `HandleMagicLinkRedirectAsync(…, codeVerifier)`.
+  Make the pair with `CreatePkce()`. Do not share one client between visitors with the stored
+  verifier.
+- A link opened by a client that did not ask for it throws `link_other_browser` (400): nobody is
+  signed in and the link stays usable.
+- New constants `FoxLoginErrorCodes.LinkOtherBrowser` and `MagicLinkNotStarted`.
+
 ## 1.12.0 — 16 December 2026
 
 First stable release. Same API as 0.12.0; from now on we follow semantic versioning (breaking

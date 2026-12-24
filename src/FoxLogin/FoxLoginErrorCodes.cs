@@ -1,8 +1,8 @@
 namespace FoxLogin;
 
 /// <summary>
-/// Stable <see cref="FoxLoginError.Code"/> values of flexible sign-in identifiers, to compare
-/// against without typing strings. Every other code passes through unchanged.
+/// Stable <see cref="FoxLoginError.Code"/> values of flexible sign-in identifiers and magic links,
+/// to compare against without typing strings. Every other code passes through unchanged.
 /// </summary>
 public static class FoxLoginErrorCodes
 {
@@ -11,6 +11,19 @@ public static class FoxLoginErrorCodes
 
     /// <summary>410: the link was sent for an identifier that changed or a user that is gone.</summary>
     public const string LinkStale = "link_stale";
+
+    /// <summary>
+    /// 400: a magic link was opened by a client that did not ask for it (its PKCE verifier is
+    /// missing or another one). Nobody is signed in and the link stays usable: open it where it was
+    /// asked for, or enter the six-digit code from the same email there.
+    /// </summary>
+    public const string LinkOtherBrowser = "link_other_browser";
+
+    /// <summary>
+    /// 0 (checked before sending): a magic-link code was entered, but this client asked for no
+    /// link in the last 15 minutes.
+    /// </summary>
+    public const string MagicLinkNotStarted = "magic_link_not_started";
 
     /// <summary>403: a requirements (restricted) token was used where a full session is needed.</summary>
     public const string RequirementsPending = "requirements_pending";

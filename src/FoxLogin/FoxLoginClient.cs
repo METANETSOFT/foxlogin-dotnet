@@ -56,8 +56,9 @@ public sealed class FoxLoginClient : FoxLoginFrontend
 
     /// <summary>
     /// On the redirect URI, with the full URL the browser returned to: a magic link
-    /// (<c>fox_magic</c>) signs in as <see cref="FoxLoginMagicLink.HandleMagicLinkRedirectAsync"/>
-    /// does (no state check: the link may be opened in another browser); every other return is
+    /// (<c>fox_magic</c>) signs in as <see cref="HandleMagicLinkRedirectAsync(string, CancellationToken)"/>
+    /// does (with the verifier this client kept; <c>link_other_browser</c> when it did not ask for
+    /// the link, and <paramref name="expectedState"/> is not compared); every other return is
     /// handled as <see cref="FoxLoginSocial.HandleRedirectAsync"/> does (Google, Microsoft,
     /// GitHub, Apple). Null when the URL is not a Fox Login return.
     /// </summary>
@@ -78,17 +79,33 @@ public sealed class FoxLoginClient : FoxLoginFrontend
 
     // ---- magic link (FoxLogin.Frontend.MagicLink) ----
 
-    /// <inheritdoc cref="FoxLoginMagicLink.SendMagicLinkAsync"/>
+    /// <inheritdoc cref="FoxLoginMagicLink.SendMagicLinkAsync(FoxLoginFrontend, string, string, CancellationToken)"/>
     public Task<StatusResult> SendMagicLinkAsync(string email, string redirectUri, CancellationToken cancellationToken = default) =>
         FoxLoginMagicLink.SendMagicLinkAsync(this, email, redirectUri, cancellationToken);
 
-    /// <inheritdoc cref="FoxLoginMagicLink.SignInWithMagicLinkAsync"/>
+    /// <inheritdoc cref="FoxLoginMagicLink.SendMagicLinkAsync(FoxLoginFrontend, string, string, string?, CancellationToken)"/>
+    public Task<StatusResult> SendMagicLinkAsync(string email, string redirectUri, string? codeChallenge, CancellationToken cancellationToken = default) =>
+        FoxLoginMagicLink.SendMagicLinkAsync(this, email, redirectUri, codeChallenge, cancellationToken);
+
+    /// <inheritdoc cref="FoxLoginMagicLink.SignInWithMagicLinkAsync(FoxLoginFrontend, string, string?, CancellationToken)"/>
     public Task<SignInResult> SignInWithMagicLinkAsync(string token, string? region = null, CancellationToken cancellationToken = default) =>
         FoxLoginMagicLink.SignInWithMagicLinkAsync(this, token, region, cancellationToken);
 
-    /// <inheritdoc cref="FoxLoginMagicLink.HandleMagicLinkRedirectAsync"/>
+    /// <inheritdoc cref="FoxLoginMagicLink.SignInWithMagicLinkAsync(FoxLoginFrontend, string, string?, string?, CancellationToken)"/>
+    public Task<SignInResult> SignInWithMagicLinkAsync(string token, string? region, string? codeVerifier, CancellationToken cancellationToken = default) =>
+        FoxLoginMagicLink.SignInWithMagicLinkAsync(this, token, region, codeVerifier, cancellationToken);
+
+    /// <inheritdoc cref="FoxLoginMagicLink.SignInWithMagicLinkCodeAsync"/>
+    public Task<SignInResult> SignInWithMagicLinkCodeAsync(string email, string code, string? codeVerifier = null, CancellationToken cancellationToken = default) =>
+        FoxLoginMagicLink.SignInWithMagicLinkCodeAsync(this, email, code, codeVerifier, cancellationToken);
+
+    /// <inheritdoc cref="FoxLoginMagicLink.HandleMagicLinkRedirectAsync(FoxLoginFrontend, string, CancellationToken)"/>
     public Task<SignInResult?> HandleMagicLinkRedirectAsync(string url, CancellationToken cancellationToken = default) =>
         FoxLoginMagicLink.HandleMagicLinkRedirectAsync(this, url, cancellationToken);
+
+    /// <inheritdoc cref="FoxLoginMagicLink.HandleMagicLinkRedirectAsync(FoxLoginFrontend, string, string?, CancellationToken)"/>
+    public Task<SignInResult?> HandleMagicLinkRedirectAsync(string url, string? codeVerifier, CancellationToken cancellationToken = default) =>
+        FoxLoginMagicLink.HandleMagicLinkRedirectAsync(this, url, codeVerifier, cancellationToken);
 
     // ---- SMS sign-in (FoxLogin.Frontend.Sms) ----
 
