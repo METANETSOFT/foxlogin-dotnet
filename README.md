@@ -48,6 +48,11 @@ await fox.SignInWithIdentifierAsync(identifier, password);
 var url = fox.OAuthSignInUrl("github", "https://your.app/auth/callback", state);
 // on the callback page:
 var result = await fox.HandleRedirectAsync(callbackUrl, state);
+// state and PKCE are mandatory. The client makes and keeps them in memory, which suits one user
+// per client. A server keeps them per visitor:
+//   var pkce = FoxLoginClient.CreatePkce();
+//   fox.OAuthSignInUrl("github", callback, state, null, pkce.CodeChallenge);
+//   await fox.HandleRedirectAsync(callbackUrl, state, pkce.CodeVerifier);
 ```
 
 ```csharp
@@ -177,10 +182,11 @@ addresses have accounts. `SignUpAsync` throws `invalid_email` or `invalid_field`
 ```csharp
 // Sign-in page: redirect the browser (the redirect URI must be listed under Redirect URLs).
 var state = Convert.ToHexString(RandomNumberGenerator.GetBytes(16)); // keep it in the user's session
-return Redirect(fox.GoogleSignInUrl("https://your.app/auth/callback", state: state));
+var pkce = FoxLoginClient.CreatePkce(); // keep pkce.CodeVerifier in the user's session too
+return Redirect(fox.GoogleSignInUrl("https://your.app/auth/callback", state, null, pkce.CodeChallenge));
 
-// https://your.app/auth/callback — pass the full URL and the state you kept:
-var r = await fox.HandleRedirectAsync(Request.GetDisplayUrl(), expectedState: state); // null: not a Fox Login return
+// https://your.app/auth/callback — pass the full URL and the state and verifier you kept:
+var r = await fox.HandleRedirectAsync(Request.GetDisplayUrl(), state, codeVerifier); // null: not a Fox Login return
 if (r?.Status == "country_required")
     await fox.CompleteGoogleSignUpAsync(r.Ticket!, "TR"); // ask the user first
 else if (r?.Status == "profile_required")

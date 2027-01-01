@@ -201,9 +201,9 @@ public class FoxLoginClientV010Tests
             .On(Tr + "/v1/client/mfa/sms/setup", new FakeResponse(HttpStatusCode.OK, new { status = "code_sent" }));
         var fox = Client(handler);
 
-        var url = new Uri(fox.OAuthSignInUrl("github", "https://app.example/cb", "s1", "TR"));
+        var url = new Uri(fox.OAuthSignInUrl("github", "https://app.example/cb", "s1", "TR", "abc"));
         Assert.Equal(Eu + "/v1/oauth/github/start", url.GetLeftPart(UriPartial.Path));
-        Assert.Equal(new Dictionary<string, string> { ["publishable_key"] = "pk_live_eu_x", ["redirect_uri"] = "https://app.example/cb", ["state"] = "s1", ["country"] = "TR" }, Query(url));
+        Assert.Equal(new Dictionary<string, string> { ["publishable_key"] = "pk_live_eu_x", ["redirect_uri"] = "https://app.example/cb", ["state"] = "s1", ["code_challenge"] = "abc", ["code_challenge_method"] = "S256", ["country"] = "TR" }, Query(url));
         var bad = Assert.Throws<FoxLoginError>(() => fox.OAuthSignInUrl("facebook", "https://app.example/cb"));
         Assert.Equal(("invalid_provider", 0, "provider"), (bad.Code, bad.Status, (string?)bad.Details["field"]));
 

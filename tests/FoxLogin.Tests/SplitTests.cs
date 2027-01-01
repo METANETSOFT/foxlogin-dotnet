@@ -135,11 +135,11 @@ public class SplitTests
         Assert.Empty(handler.Requests);
 
         Assert.Equal("signed_in", (await core.HandleMagicLinkRedirectAsync("https://app.example/cb?fox_magic=fml_1&fox_region=tr"))!.Status);
-        Assert.Equal("signed_in", (await core.HandleRedirectAsync("https://app.example/cb?fox_code=c1&fox_region=tr"))!.Status);
+        Assert.Equal("signed_in", (await core.HandleRedirectAsync("https://app.example/cb?fox_code=c1&fox_region=tr&state=s1", "s1"))!.Status);
 
         var full = new FoxLoginClient(Options(handler));
         Assert.Equal("signed_in", (await full.HandleRedirectAsync("https://app.example/cb?fox_magic=fml_1&fox_region=tr", "other-browser"))!.Status);
-        Assert.Equal("signed_in", (await full.HandleRedirectAsync("https://app.example/cb?fox_code=c1&fox_region=tr"))!.Status);
+        Assert.Equal("signed_in", (await full.HandleRedirectAsync("https://app.example/cb?fox_code=c1&fox_region=tr&state=s1", "s1"))!.Status);
         Assert.Equal(2, handler.Requests.Count(r => r.Uri.AbsolutePath == "/v1/client/sign_in/magic_link/verify"));
         Assert.Equal(2, handler.Requests.Count(r => r.Uri.AbsolutePath == "/v1/client/oauth/token"));
     }

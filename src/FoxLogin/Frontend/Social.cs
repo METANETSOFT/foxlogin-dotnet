@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using FoxLogin.Frontend.Hosted;
 using FoxLogin.Models;
 
 namespace FoxLogin.Frontend.Social;
@@ -19,13 +20,25 @@ public static class FoxLoginSocial
     /// The URL that starts Google sign-in; redirect the browser to it. <paramref name="redirectUri"/>
     /// must be one of the application's redirect URLs. Fox Login picks the Google app itself (its
     /// own, or the application's own when set up in the dashboard), so the URL is the same in both
-    /// modes. Keep <paramref name="state"/> in the user's session and compare it on return;
-    /// <paramref name="country"/> is used when Google sign-in creates a new user.
+    /// modes. The URL always carries <c>state</c> and an S256 PKCE challenge: the client makes them
+    /// (or takes your <paramref name="state"/>), keeps them 15 minutes in memory and
+    /// <see cref="HandleRedirectAsync(FoxLoginFrontend, string, string?, CancellationToken)"/>
+    /// checks them. <paramref name="country"/> is used when Google sign-in creates a new user.
     /// </summary>
-    public static string GoogleSignInUrl(this FoxLoginFrontend fox, string redirectUri, string? state = null, string? country = null)
+    public static string GoogleSignInUrl(this FoxLoginFrontend fox, string redirectUri, string? state = null, string? country = null) =>
+        GoogleSignInUrl(fox, redirectUri, state, country, codeChallenge: null);
+
+    /// <summary>
+    /// The same for an application that keeps the PKCE verifier itself (a web backend): sends
+    /// <paramref name="state"/> (required then) and <paramref name="codeChallenge"/> and stores
+    /// nothing. Make the pair with <see cref="FoxLoginHosted.CreatePkce"/> and pass the state and
+    /// the verifier on return. Null lets the client make and keep them.
+    /// </summary>
+    public static string GoogleSignInUrl(this FoxLoginFrontend fox, string redirectUri, string? state, string? country, string? codeChallenge)
     {
         var url = $"{fox.EntryHost()}{fox.PathNow("oauth.google.start")}?publishable_key={Uri.EscapeDataString(fox._key)}&redirect_uri={Uri.EscapeDataString(redirectUri)}";
-        if (!string.IsNullOrEmpty(state)) url += "&state=" + Uri.EscapeDataString(state);
+        var (sentState, challenge) = StartPair(fox, state, codeChallenge);
+        url += "&state=" + Uri.EscapeDataString(sentState) + "&code_challenge=" + Uri.EscapeDataString(challenge) + "&code_challenge_method=S256";
         if (!string.IsNullOrEmpty(country)) url += "&country=" + Uri.EscapeDataString(country);
         return url;
     }
@@ -37,7 +50,14 @@ public static class FoxLoginSocial
     /// other provider throws <c>invalid_provider</c> (status 0, <c>Details["field"]</c>
     /// <c>provider</c>).
     /// </summary>
-    public static string OAuthSignInUrl(this FoxLoginFrontend fox, string provider, string redirectUri, string? state = null, string? country = null)
+    public static string OAuthSignInUrl(this FoxLoginFrontend fox, string provider, string redirectUri, string? state = null, string? country = null) =>
+        OAuthSignInUrl(fox, provider, redirectUri, state, country, codeChallenge: null);
+
+    /// <summary>
+    /// The same for an application that keeps the PKCE verifier itself: see
+    /// <see cref="GoogleSignInUrl(FoxLoginFrontend, string, string?, string?, string?)"/>.
+    /// </summary>
+    public static string OAuthSignInUrl(this FoxLoginFrontend fox, string provider, string redirectUri, string? state, string? country, string? codeChallenge)
     {
         if (!FoxLoginFrontend.SocialProviders.Contains(provider))
         {
@@ -45,7 +65,10 @@ public static class FoxLoginSocial
                 details: new Dictionary<string, object?> { ["field"] = "provider" });
         }
         var query = new List<(string, string)> { ("publishable_key", fox._key), ("redirect_uri", redirectUri) };
-        if (!string.IsNullOrEmpty(state)) query.Add(("state", state));
+        var (sentState, challenge) = StartPair(fox, state, codeChallenge);
+        query.Add(("state", sentState));
+        query.Add(("code_challenge", challenge));
+        query.Add(("code_challenge_method", "S256"));
         if (!string.IsNullOrEmpty(country)) query.Add(("country", country));
         return FoxLoginFrontend.BuildUrl(fox.EntryHost() + fox.PathNow("oauth.start", new Dictionary<string, string> { ["provider"] = provider }), query);
     }
@@ -66,10 +89,30 @@ public static class FoxLoginSocial
     /// <paramref name="region"/>: the <c>fox_region</c> query parameter (<c>eu</c>, <c>tr</c>) of
     /// the redirect URI, the region that issued the code. Null uses the entry host.
     /// </summary>
-    public static async Task<SignInResult> ExchangeGoogleCodeAsync(this FoxLoginFrontend fox, string code, string? region, CancellationToken cancellationToken = default)
+    public static Task<SignInResult> ExchangeGoogleCodeAsync(this FoxLoginFrontend fox, string code, string? region, CancellationToken cancellationToken = default) =>
+        ExchangeGoogleCodeAsync(fox, code, region, codeVerifier: null, cancellationToken);
+
+    /// <summary>
+    /// The same with the PKCE verifier the application kept (null uses the client's, which is
+    /// removed when the call succeeds).
+    /// </summary>
+    public static async Task<SignInResult> ExchangeGoogleCodeAsync(this FoxLoginFrontend fox, string code, string? region, string? codeVerifier, CancellationToken cancellationToken = default)
     {
+        var own = !string.IsNullOrEmpty(codeVerifier);
+        var pending = own ? null : LivePending(fox);
+        var verifier = own ? codeVerifier : pending?.Verifier;
         var host = string.IsNullOrEmpty(region) ? null : await fox.HostOfAsync(region, cancellationToken).ConfigureAwait(false);
-        return await fox.CompleteSignInAsync("client.oauth.token", new { code }, cancellationToken, host).ConfigureAwait(false);
+        object body = verifier is null ? new { code } : new { code, code_verifier = verifier };
+        var result = await fox.CompleteSignInAsync("client.oauth.token", body, cancellationToken, host).ConfigureAwait(false);
+        if (pending is not null)
+        {
+            // Only the pair that was used: a sign-in started meanwhile keeps its own.
+            lock (fox._socialGate)
+            {
+                if (ReferenceEquals(fox._socialPending, pending)) fox._socialPending = null;
+            }
+        }
+        return result;
     }
 
     /// <summary>
@@ -82,21 +125,30 @@ public static class FoxLoginSocial
     /// <see cref="GoogleRedirectResult.Fields"/>, plus the country when
     /// <see cref="GoogleRedirectResult.Country"/> is null). Then call
     /// <see cref="CompleteGoogleSignUpAsync(FoxLoginFrontend, string, string?, IReadOnlyDictionary{string, object?}?, CancellationToken)"/>.
-    /// Pass the <paramref name="expectedState"/> you kept for <see cref="GoogleSignInUrl"/>: a
-    /// different <c>state</c> throws <c>invalid_state</c>. A <c>fox_error</c> throws
+    /// The <c>state</c> is compared with <paramref name="expectedState"/>, or with the one the
+    /// client kept when it built the URL: a different one throws <c>invalid_state</c>, and so does
+    /// a return that cannot be compared with any. A <c>fox_error</c> throws
     /// <see cref="FoxLoginError"/> with that code. <see cref="FoxLogin.FoxLoginClient.HandleRedirectAsync"/>
     /// handles both social returns and magic links.
     /// </summary>
-    public static async Task<GoogleRedirectResult?> HandleRedirectAsync(this FoxLoginFrontend fox, string url, string? expectedState = null, CancellationToken cancellationToken = default)
+    public static Task<GoogleRedirectResult?> HandleRedirectAsync(this FoxLoginFrontend fox, string url, string? expectedState = null, CancellationToken cancellationToken = default) =>
+        HandleRedirectAsync(fox, url, expectedState, codeVerifier: null, cancellationToken);
+
+    /// <summary>The same with the PKCE verifier the application kept (null uses the client's).</summary>
+    public static async Task<GoogleRedirectResult?> HandleRedirectAsync(this FoxLoginFrontend fox, string url, string? expectedState, string? codeVerifier, CancellationToken cancellationToken = default)
     {
         var q = FoxLoginFrontend.ParseQuery(new Uri(url).Query);
         if (!q.ContainsKey("fox_code") && !q.ContainsKey("fox_status") && !q.ContainsKey("fox_error")) return null;
 
-        if (!string.IsNullOrEmpty(expectedState) && (!q.TryGetValue("state", out var state) || state != expectedState))
+        var expected = string.IsNullOrEmpty(expectedState) ? LivePending(fox)?.State : expectedState;
+        if (expected is not null && (!q.TryGetValue("state", out var state) || state != expected))
         {
             throw FoxLoginFrontend.InvalidStateError();
         }
-        if (q.TryGetValue("fox_error", out var err) && !string.IsNullOrEmpty(err))
+        var failed = q.TryGetValue("fox_error", out var err) && !string.IsNullOrEmpty(err);
+        // A provider's own error is reported as it is; nothing else passes without a state.
+        if (expected is null && !failed) throw FoxLoginFrontend.InvalidStateError();
+        if (failed)
         {
             throw new FoxLoginError(400, err, $"The sign-in did not finish ({err}).", retryable: err is not ("access_denied" or "email_not_verified"));
         }
@@ -120,7 +172,7 @@ public static class FoxLoginSocial
         }
         q.TryGetValue("fox_code", out var code);
         q.TryGetValue("fox_region", out var region);
-        var result = await ExchangeGoogleCodeAsync(fox, code ?? "", region, cancellationToken).ConfigureAwait(false);
+        var result = await ExchangeGoogleCodeAsync(fox, code ?? "", region, codeVerifier, cancellationToken).ConfigureAwait(false);
         return new GoogleRedirectResult { Status = result.Status, SignIn = result };
     }
 
@@ -144,4 +196,39 @@ public static class FoxLoginSocial
         if (profile is not null) body["profile"] = profile;
         return fox.CompleteSignInAsync("client.oauth.complete", body, cancellationToken);
     }
+
+    /// <summary>
+    /// The state and challenge to send. Without <paramref name="codeChallenge"/> the client makes
+    /// both (or uses <paramref name="state"/>), keeps them and reuses a live pair, so one URL per
+    /// provider button stays valid.
+    /// </summary>
+    private static (string State, string Challenge) StartPair(FoxLoginFrontend fox, string? state, string? codeChallenge)
+    {
+        if (!string.IsNullOrEmpty(codeChallenge))
+        {
+            if (string.IsNullOrEmpty(state))
+            {
+                throw new FoxLoginError(0, "invalid_state", "Pass state together with codeChallenge.");
+            }
+            return (state, codeChallenge);
+        }
+        lock (fox._socialGate)
+        {
+            var kept = LivePending(fox);
+            var sent = string.IsNullOrEmpty(state) ? kept?.State ?? FoxLoginHosted.CreatePkce().CodeVerifier : state;
+            var verifier = kept?.Verifier ?? FoxLoginHosted.CreatePkce().CodeVerifier;
+            fox._socialPending = new SocialPending(sent, verifier, DateTimeOffset.UtcNow);
+            return (sent, FoxLoginHosted.S256(verifier));
+        }
+    }
+
+    /// <summary>The social sign-in started in the last 15 minutes; null when none is.</summary>
+    private static SocialPending? LivePending(FoxLoginFrontend fox)
+    {
+        var kept = fox._socialPending;
+        return kept is not null && DateTimeOffset.UtcNow - kept.At < TimeSpan.FromMinutes(15) ? kept : null;
+    }
 }
+
+/// <summary>State and PKCE verifier of a started social sign-in.</summary>
+internal sealed record SocialPending(string State, string Verifier, DateTimeOffset At);

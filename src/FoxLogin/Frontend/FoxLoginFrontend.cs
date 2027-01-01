@@ -68,6 +68,10 @@ public partial class FoxLoginFrontend
     /// <summary>One magic-link request at a time looks up or makes the stored verifier.</summary>
     internal readonly SemaphoreSlim _magicGate = new(1, 1);
 
+    /// <summary>A social sign-in this client started: in memory, as the URL builders are synchronous.</summary>
+    internal Social.SocialPending? _socialPending;
+    internal readonly object _socialGate = new();
+
     private readonly object _listenersGate = new();
     private readonly List<Action<AuthState>> _listeners = new();
 

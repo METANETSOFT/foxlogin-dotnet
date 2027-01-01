@@ -42,9 +42,17 @@ public sealed class FoxLoginClient : FoxLoginFrontend
     public string GoogleSignInUrl(string redirectUri, string? state = null, string? country = null) =>
         FoxLoginSocial.GoogleSignInUrl(this, redirectUri, state, country);
 
+    /// <inheritdoc cref="FoxLoginSocial.GoogleSignInUrl(FoxLoginFrontend, string, string?, string?, string?)"/>
+    public string GoogleSignInUrl(string redirectUri, string? state, string? country, string? codeChallenge) =>
+        FoxLoginSocial.GoogleSignInUrl(this, redirectUri, state, country, codeChallenge);
+
     /// <inheritdoc cref="FoxLoginSocial.OAuthSignInUrl"/>
     public string OAuthSignInUrl(string provider, string redirectUri, string? state = null, string? country = null) =>
         FoxLoginSocial.OAuthSignInUrl(this, provider, redirectUri, state, country);
+
+    /// <inheritdoc cref="FoxLoginSocial.OAuthSignInUrl(FoxLoginFrontend, string, string, string?, string?, string?)"/>
+    public string OAuthSignInUrl(string provider, string redirectUri, string? state, string? country, string? codeChallenge) =>
+        FoxLoginSocial.OAuthSignInUrl(this, provider, redirectUri, state, country, codeChallenge);
 
     /// <inheritdoc cref="FoxLoginSocial.ExchangeGoogleCodeAsync(FoxLoginFrontend, string, CancellationToken)"/>
     public Task<SignInResult> ExchangeGoogleCodeAsync(string code, CancellationToken cancellationToken = default) =>
@@ -54,6 +62,10 @@ public sealed class FoxLoginClient : FoxLoginFrontend
     public Task<SignInResult> ExchangeGoogleCodeAsync(string code, string? region, CancellationToken cancellationToken = default) =>
         FoxLoginSocial.ExchangeGoogleCodeAsync(this, code, region, cancellationToken);
 
+    /// <inheritdoc cref="FoxLoginSocial.ExchangeGoogleCodeAsync(FoxLoginFrontend, string, string?, string?, CancellationToken)"/>
+    public Task<SignInResult> ExchangeGoogleCodeAsync(string code, string? region, string? codeVerifier, CancellationToken cancellationToken = default) =>
+        FoxLoginSocial.ExchangeGoogleCodeAsync(this, code, region, codeVerifier, cancellationToken);
+
     /// <summary>
     /// On the redirect URI, with the full URL the browser returned to: a magic link
     /// (<c>fox_magic</c>) signs in as <see cref="HandleMagicLinkRedirectAsync(string, CancellationToken)"/>
@@ -62,11 +74,18 @@ public sealed class FoxLoginClient : FoxLoginFrontend
     /// handled as <see cref="FoxLoginSocial.HandleRedirectAsync"/> does (Google, Microsoft,
     /// GitHub, Apple). Null when the URL is not a Fox Login return.
     /// </summary>
-    public async Task<GoogleRedirectResult?> HandleRedirectAsync(string url, string? expectedState = null, CancellationToken cancellationToken = default)
+    public Task<GoogleRedirectResult?> HandleRedirectAsync(string url, string? expectedState = null, CancellationToken cancellationToken = default) =>
+        HandleRedirectAsync(url, expectedState, codeVerifier: null, cancellationToken);
+
+    /// <summary>
+    /// The same with the PKCE verifier of a social sign-in that the application kept. A magic link
+    /// return uses the client's verifier here.
+    /// </summary>
+    public async Task<GoogleRedirectResult?> HandleRedirectAsync(string url, string? expectedState, string? codeVerifier, CancellationToken cancellationToken = default)
     {
         var signIn = await FoxLoginMagicLink.HandleMagicLinkRedirectAsync(this, url, cancellationToken).ConfigureAwait(false);
         if (signIn is not null) return new GoogleRedirectResult { Status = signIn.Status, SignIn = signIn };
-        return await FoxLoginSocial.HandleRedirectAsync(this, url, expectedState, cancellationToken).ConfigureAwait(false);
+        return await FoxLoginSocial.HandleRedirectAsync(this, url, expectedState, codeVerifier, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc cref="FoxLoginSocial.CompleteGoogleSignUpAsync(FoxLoginFrontend, string, string, CancellationToken)"/>
