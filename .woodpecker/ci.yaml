@@ -1,0 +1,14 @@
+# Runs on our own Woodpecker server instead of GitHub Actions.
+when:
+  - event: pull_request
+  - event: push
+    branch: [main, staging]
+  - event: manual
+
+steps:
+  - name: test
+    image: mcr.microsoft.com/dotnet/sdk:8.0
+    commands:
+      - dotnet restore
+      - dotnet build --no-restore -c Release
+      - dotnet test --no-build -c Release
