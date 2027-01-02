@@ -225,9 +225,9 @@ public class FoxLoginClientTests
 
         var eu = new FoxLoginClient(new FoxLoginClientOptions { PublishableKey = "pk_live_eu_x" });
         Assert.Equal(
-            "https://eu.auth.foxlogin.app/v1/oauth/google/start?publishable_key=pk_live_eu_x&redirect_uri=https%3A%2F%2Fa.example%2Fcb&state=s1&country=TR",
-            eu.GoogleSignInUrl("https://a.example/cb", state: "s1", country: "TR"));
-        Assert.DoesNotContain("state=", eu.GoogleSignInUrl("https://a.example/cb"));
+            "https://eu.auth.foxlogin.app/v1/oauth/google/start?publishable_key=pk_live_eu_x&redirect_uri=https%3A%2F%2Fa.example%2Fcb&state=s1&code_challenge=abc&code_challenge_method=S256&country=TR",
+            eu.GoogleSignInUrl("https://a.example/cb", "s1", "TR", "abc"));
+        Assert.Contains("&state=", eu.GoogleSignInUrl("https://a.example/cb"));
 
         var fox = new FoxLoginClient(new FoxLoginClientOptions { PublishableKey = "pk_live_eu_x", HttpClient = handler.ToHttpClient() });
         var result = await fox.ExchangeGoogleCodeAsync("fx1");

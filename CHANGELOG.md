@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+**Security: social sign-in checks `state` and uses PKCE** (fox-operations#4043, #3966).
+
+- `GoogleSignInUrl` / `OAuthSignInUrl` always send `state` and an S256 `code_challenge`. The SDK
+  makes them (or takes your `state`), keeps them 15 minutes in memory, and `HandleRedirectAsync`
+  checks `state` and sends the verifier.
+- **Behaviour change:** a provider return that cannot be checked throws `invalid_state`, also
+  after the app was restarted. To survive that, and in a web backend that shares one client
+  between visitors, keep `state` and the verifier per visitor (`CreatePkce()`), pass
+  `codeChallenge` to the URL, then `expectedState` and `codeVerifier` on return.
+- New overloads for this; existing signatures are unchanged.
+
 ## 1.12.1 — 24 December 2026
 
 **Magic-link sign-in works again.** In 1.12.0 and earlier `SendMagicLinkAsync` failed with

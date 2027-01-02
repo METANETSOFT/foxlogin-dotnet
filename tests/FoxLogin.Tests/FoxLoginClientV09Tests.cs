@@ -111,16 +111,16 @@ public class FoxLoginClientV09Tests
 
         Assert.Null(await fox.HandleRedirectAsync("https://a.example/cb?x=1"));
 
-        var r = await fox.HandleRedirectAsync("https://a.example/cb?fox_status=profile_required&fox_ticket=fxc_2&fox_fields=username,phone&fox_country=DE");
+        var r = await fox.HandleRedirectAsync("https://a.example/cb?fox_status=profile_required&fox_ticket=fxc_2&fox_fields=username,phone&fox_country=DE&state=s1", "s1");
         Assert.Equal("profile_required", r!.Status);
         Assert.Equal("fxc_2", r.Ticket);
         Assert.Equal(new[] { "username", "phone" }, r.Fields);
         Assert.Equal("DE", r.Country);
 
-        var noCountry = await fox.HandleRedirectAsync("https://a.example/cb?fox_status=profile_required&fox_ticket=fxc_3&fox_fields=username");
+        var noCountry = await fox.HandleRedirectAsync("https://a.example/cb?fox_status=profile_required&fox_ticket=fxc_3&fox_fields=username&state=s1", "s1");
         Assert.Null(noCountry!.Country);
 
-        var country = await fox.HandleRedirectAsync("https://a.example/cb?fox_status=country_required&fox_ticket=fxc_4");
+        var country = await fox.HandleRedirectAsync("https://a.example/cb?fox_status=country_required&fox_ticket=fxc_4&state=s1", "s1");
         Assert.Equal("country_required", country!.Status);
         Assert.Equal("fxc_4", country.Ticket);
 
